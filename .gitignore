@@ -1,0 +1,32 @@
+# Android Studio / Gradle
+.gradle/
+.idea/
+*.iml
+local.properties
+**/build/
+captures/
+.cxx/
+.externalNativeBuild/
+
+# Signing material and secrets (never commit these)
+keys/
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pass
+keystore.pass
+.env
+.env.*
+
+# Local Android SDK copy
+tools/android-sdk/
+
+# Distribution artifacts
+dist/
+*.apk
+*.aab
+
+# OS / editor files
+.DS_Store
+Thumbs.db

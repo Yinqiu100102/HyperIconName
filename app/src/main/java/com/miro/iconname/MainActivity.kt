@@ -1,0 +1,1724 @@
+package com.miro.iconname
+
+import android.app.Activity
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.os.Bundle
+import android.util.Base64
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import com.miro.iconname.data.AppEntry
+import com.miro.iconname.data.ConfigStore
+import com.miro.iconname.data.RootShell
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.SmallTopAppBar
+import top.yukonga.miuix.kmp.basic.Switch
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.theme.ColorSchemeMode
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.ThemeController
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        setContent {
+            IconNameTheme {
+                IconNameApp()
+            }
+        }
+    }
+}
+
+@Composable
+private fun IconNameTheme(content: @Composable () -> Unit) {
+    val controller = remember {
+        ThemeController(
+            colorSchemeMode = ColorSchemeMode.MonetSystem,
+            keyColor = Color(0xFF3482FF),
+        )
+    }
+    val dark = isSystemInDarkTheme()
+    val view = LocalView.current
+    SideEffect {
+        val window = (view.context as? Activity)?.window ?: return@SideEffect
+        window.statusBarColor = Color.Transparent.toArgb()
+        window.navigationBarColor = Color.Transparent.toArgb()
+        WindowCompat.getInsetsController(window, view).apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
+    }
+    MiuixTheme(controller = controller) {
+        content()
+    }
+}
+
+private data class DialogSpec(
+    val title: String,
+    val message: String,
+    val confirmText: String = "好的",
+    val cancelText: String? = null,
+    val onConfirm: (() -> Unit)? = null,
+)
+
+@Composable
+private fun IconNameApp() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var apps by remember { mutableStateOf<List<AppEntry>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var editing by remember { mutableStateOf<AppEntry?>(null) }
+    var revision by remember { mutableIntStateOf(0) }
+    var rootOk by remember { mutableStateOf(false) }
+    var hookActive by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var busyTitle by remember { mutableStateOf("") }
+    var dialog by remember { mutableStateOf<DialogSpec?>(null) }
+
+    suspend fun refreshRuntime() {
+        val runtime = withContext(Dispatchers.IO) {
+            val root = RootShell.hasRoot()
+            root to (if (root) RootShell.hookActive() else false)
+        }
+        rootOk = runtime.first
+        hookActive = runtime.second
+    }
+
+    fun loadAppList() {
+        scope.launch {
+            loading = true
+            val loaded = withContext(Dispatchers.IO) {
+                runCatching { ConfigStore.loadApps(context) }.getOrElse { emptyList() }
+            }
+            apps = loaded
+            loading = false
+        }
+    }
+
+    fun reload() {
+        scope.launch {
+            loadAppList()
+            refreshRuntime()
+            revision++
+        }
+    }
+
+    fun runBusy(title: String, block: () -> String) {
+        if (busy) return
+        dialog = null
+        busy = true
+        busyTitle = title
+        scope.launch {
+            val msg = withContext(Dispatchers.IO) {
+                runCatching { block() }.getOrElse { "失败：${it.message ?: it.javaClass.simpleName}" }
+            }
+            busy = false
+            refreshRuntime()
+            val failed = msg.contains("失败") || msg.contains("无法") || msg.contains("ERROR")
+            dialog = DialogSpec(
+                title = if (failed) "操作未完成" else "操作完成",
+                message = msg,
+            )
+        }
+    }
+
+    fun applyAll() = runBusy("正在写入桌面图标并重启桌面…") {
+        val pub = ConfigStore.publish(context)
+        if (pub.startsWith("写入系统配置失败")) pub
+        else pub + "\n" + ConfigStore.applyIconsAndRestart(context)
+    }
+
+    fun saveEntry(
+        entry: AppEntry,
+        name: String,
+        iconBase64: String?,
+        iconCleared: Boolean,
+        shape: Boolean,
+        applyNow: Boolean,
+    ) {
+        ConfigStore.save(context, entry.key, name, iconBase64, iconCleared, shape)
+        revision++
+        editing = null
+        if (applyNow) {
+            applyAll()
+        } else {
+            runBusy("正在保存配置…") {
+                ConfigStore.publish(context)
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        val loaded = withContext(Dispatchers.IO) {
+            runCatching { ConfigStore.loadApps(context) }.getOrElse { emptyList() }
+        }
+        apps = loaded
+        loading = false
+        refreshRuntime()
+        if (rootOk) {
+            // 从旧版升级过来时，把旧的 SharedPreferences 配置发布给新 Hook。
+            withContext(Dispatchers.IO) { runCatching { ConfigStore.publish(context) } }
+        }
+    }
+
+    val showingEditor = editing != null
+    val pagerState = rememberPagerState(initialPage = tab, pageCount = { 3 })
+    var topBarAreaPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val pageBg = MiuixTheme.colorScheme.surface
+    val topBarContentPadding = (with(density) { topBarAreaPx.toDp() } - 16.dp).coerceAtLeast(0.dp)
+
+    LaunchedEffect(tab) {
+        if (!showingEditor && pagerState.currentPage != tab) {
+            pagerState.animateScrollToPage(tab)
+        }
+    }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { if (pagerState.isScrollInProgress) null else pagerState.currentPage }
+            .filterNotNull()
+            .collect { settled ->
+                if (settled != tab) tab = settled
+            }
+    }
+
+    val topBarContent: @Composable () -> Unit = {
+        if (showingEditor) {
+            SmallTopAppBar(
+                title = "编辑应用",
+                subtitle = "名称、图标与主题形状",
+                color = Color.Transparent,
+                navigationIcon = {
+                    IconButton(onClick = { editing = null }) {
+                        Icon(Icons.Rounded.ArrowBack, contentDescription = "返回", modifier = Modifier.size(24.dp))
+                    }
+                },
+            )
+        } else if (tab == 0) {
+            SmallTopAppBar(
+                title = "HyperIconName",
+                subtitle = "HyperOS 4 · 桌面定制",
+                color = Color.Transparent,
+                actions = {
+                    IconButton(onClick = { reload() }) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "刷新", modifier = Modifier.size(24.dp))
+                    }
+                },
+            )
+        } else if (tab == 1) {
+            SmallTopAppBar(
+                title = "设置",
+                subtitle = "状态与操作",
+                color = Color.Transparent,
+                actions = {
+                    IconButton(onClick = { reload() }) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "刷新", modifier = Modifier.size(24.dp))
+                    }
+                },
+            )
+        } else {
+            SmallTopAppBar(title = "关于", color = Color.Transparent)
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        Scaffold(
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        ) { padding ->
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+            ) {
+                if (showingEditor) {
+                    val entry = editing!!
+                    EditorScreen(
+                        context = context,
+                        entry = entry,
+                        revision = revision,
+                        topPadding = topBarContentPadding,
+                        onBack = { editing = null },
+                        onSave = { name, b64, cleared, shape, applyNow ->
+                            saveEntry(entry, name, b64, cleared, shape, applyNow)
+                        },
+                        onReset = {
+                            dialog = DialogSpec(
+                                title = "恢复默认",
+                                message = "将清除「${entry.label}」的自定义名称、图标与形状设置。\n桌面图标需要再点一次「写入图标并重启桌面」才会恢复。",
+                                confirmText = "恢复默认",
+                                cancelText = "取消",
+                                onConfirm = {
+                                    ConfigStore.reset(context, entry.key)
+                                    revision++
+                                    editing = null
+                                    runBusy("正在保存配置…") { ConfigStore.publish(context) }
+                                },
+                            )
+                        },
+                    )
+                } else {
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.fillMaxSize(),
+                        userScrollEnabled = !busy && dialog == null,
+                    ) { page ->
+                        when (page) {
+                            0 -> HomeScreen(
+                                context = context,
+                                apps = apps,
+                                loading = loading,
+                                revision = revision,
+                                topPadding = topBarContentPadding,
+                                rootOk = rootOk,
+                                hookActive = hookActive,
+                                onOpen = { editing = it },
+                            )
+
+                            1 -> SettingsScreen(
+                                context = context,
+                                rootOk = rootOk,
+                                hookActive = hookActive,
+                                revision = revision,
+                                topPadding = topBarContentPadding,
+                                busy = busy,
+                                onApply = { applyAll() },
+                                onRecheck = { reload() },
+                            )
+
+                            else -> AboutScreen(topPadding = topBarContentPadding)
+                        }
+                    }
+                }
+
+                val currentDialog = dialog
+
+            OverlayDialog(
+                show = currentDialog != null,
+                title = currentDialog?.title,
+                summary = currentDialog?.message,
+                onDismissRequest = { dialog = null },
+            ) {
+                Row(
+                    Modifier.padding(top = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    val cancel = currentDialog?.cancelText
+                    if (cancel != null) {
+                        TextButton(
+                            text = cancel,
+                            onClick = { dialog = null },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            val d = currentDialog
+                            dialog = null
+                            d?.onConfirm?.invoke()
+                        },
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColorsPrimary(),
+                    ) {
+                        Text(currentDialog?.confirmText ?: "好的")
+                    }
+                }
+            }
+            OverlayDialog(
+                show = busy,
+                title = busyTitle,
+                summary = "请稍候，正在处理…",
+                onDismissRequest = null,
+            ) {}
+        }
+        }
+
+        // 顶部背景模糊遮罩：内容从下方滚过，渐变到页面背景色（与 HyperBarFollow TopBar 一致）。
+        // 显示对话框时隐藏，避免盖住 Miuix 弹窗的遮罩层。
+        if (dialog == null && !busy) {
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                pageBg,
+                                pageBg.copy(alpha = 0.97f),
+                                pageBg.copy(alpha = 0.80f),
+                                pageBg.copy(alpha = 0f),
+                            ),
+                        ),
+                    )
+                    .onSizeChanged { topBarAreaPx = it.height }
+                    .padding(bottom = 24.dp),
+            ) {
+                topBarContent()
+            }
+        }
+
+        if (!showingEditor && dialog == null && !busy) {
+            FloatingNavBar(
+                selected = tab,
+                onSelect = { tab = it },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+    }
+}
+
+// ---------------------------------------------------------------- 首页
+
+@Composable
+private fun HomeScreen(
+    context: Context,
+    apps: List<AppEntry>,
+    loading: Boolean,
+    revision: Int,
+    topPadding: Dp,
+    rootOk: Boolean,
+    hookActive: Boolean,
+    onOpen: (AppEntry) -> Unit,
+) {
+    var search by remember { mutableStateOf(TextFieldValue("")) }
+    val q = search.text.trim().lowercase()
+    val customized = remember(revision, apps) { apps.count { ConfigStore.isCustomized(context, it.key) } }
+    val filtered = remember(apps, search.text, revision) {
+        apps.asSequence()
+            .filter { e ->
+                q.isEmpty() || e.label.lowercase().contains(q) || e.pkg.lowercase().contains(q) ||
+                    (ConfigStore.customName(context, e.key)?.lowercase()?.contains(q) == true)
+            }
+            .sortedWith(
+                compareByDescending<AppEntry> { ConfigStore.isCustomized(context, it.key) }
+                    .thenBy { it.label.lowercase() }
+                    .thenBy { it.pkg },
+            )
+            .toList()
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp + topPadding, bottom = 168.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item {
+            HeroCard(hookActive = hookActive, rootOk = rootOk, customized = customized)
+        }
+        item {
+            TextField(
+                value = search,
+                onValueChange = { search = it },
+                label = "搜索应用名或包名",
+                useLabelAsPlaceholder = true,
+                singleLine = true,
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                },
+                trailingIcon = if (search.text.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { search = TextFieldValue("") }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "清除搜索",
+                                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                } else null,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        item {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 4.dp, end = 4.dp, top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (q.isEmpty()) "全部应用" else "搜索结果",
+                    style = MiuixTheme.textStyles.subtitle,
+                    color = MiuixTheme.colorScheme.onBackgroundVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = "${filtered.size} 个应用" + if (customized > 0) " · $customized 个已修改" else "",
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+            }
+        }
+        when {
+            loading -> item {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(160.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "正在读取应用列表…",
+                        style = MiuixTheme.textStyles.body2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+            }
+
+            filtered.isEmpty() -> item {
+                EmptyApps(search.text.isNotBlank())
+            }
+
+            else -> items(filtered, key = { it.key }) { entry ->
+                AppCard(
+                    context = context,
+                    entry = entry,
+                    revision = revision,
+                    onClick = { onOpen(entry) },
+                )
+            }
+        }
+        item {
+            Text(
+                text = "不修改 APK，不写系统分区；停用模块并重启即可恢复。",
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp, bottom = 4.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun HeroCard(hookActive: Boolean, rootOk: Boolean, customized: Int) {
+    val shape = RoundedCornerShape(28.dp)
+    val dotColor = when {
+        hookActive -> Color(0xFF8CFFD9)
+        rootOk -> Color(0xFFFFD166)
+        else -> Color(0xFFFF9F9F)
+    }
+    val statusText = when {
+        hookActive -> "系统框架已就绪"
+        rootOk -> "等待系统框架 Hook"
+        else -> "Root 未授权"
+    }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(172.dp)
+            .shadow(12.dp, shape, clip = false)
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    listOf(Color(0xFF1745F5), Color(0xFF3E8CFF), Color(0xFF6CC4FF)),
+                ),
+            ),
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            drawCircle(
+                color = Color.White.copy(alpha = 0.075f),
+                radius = size.minDimension * 0.66f,
+                center = Offset(size.width * 0.94f, size.height * 0.08f),
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = 0.055f),
+                radius = size.minDimension * 0.42f,
+                center = Offset(size.width * 0.70f, size.height * 1.08f),
+            )
+        }
+        Row(
+            Modifier
+                .fillMaxSize()
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "HYPEROS 4  ·  ICON & LABEL",
+                    color = Color.White.copy(alpha = 0.62f),
+                    style = MiuixTheme.textStyles.footnote2,
+                    letterSpacing = 1.4.sp,
+                )
+                Spacer(Modifier.height(7.dp))
+                Text(
+                    text = "改个名字，换个样子",
+                    color = Color.White,
+                    style = MiuixTheme.textStyles.title2,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(dotColor),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = statusText,
+                        color = Color.White.copy(alpha = 0.94f),
+                        style = MiuixTheme.textStyles.footnote2,
+                    )
+                    Text(
+                        text = "   ·   已自定义 $customized 个",
+                        color = Color.White.copy(alpha = 0.70f),
+                        style = MiuixTheme.textStyles.footnote2,
+                    )
+                }
+            }
+            Image(
+                painter = painterResource(R.drawable.brand_mark),
+                contentDescription = null,
+                modifier = Modifier
+                    .size(86.dp)
+                    .shadow(10.dp, RoundedCornerShape(26.dp), clip = false),
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmptyApps(searching: Boolean) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .height(210.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Search,
+            contentDescription = null,
+            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            modifier = Modifier.size(36.dp),
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = if (searching) "没有找到匹配的应用" else "没有读取到桌面应用",
+            style = MiuixTheme.textStyles.body1,
+            color = MiuixTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = if (searching) "换个关键词试试" else "请确认已授予应用列表权限",
+            style = MiuixTheme.textStyles.footnote2,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
+    }
+}
+
+@Composable
+private fun AppCard(
+    context: Context,
+    entry: AppEntry,
+    revision: Int,
+    onClick: () -> Unit,
+) {
+    val alias = remember(revision, entry.key) { ConfigStore.customName(context, entry.key) }
+    val custom = remember(revision, entry.key) { ConfigStore.customIconBitmap(context, entry.key) }
+    val shape = remember(revision, entry.key) { ConfigStore.shapeEnabled(context, entry.key) }
+    val customized = alias != null || custom != null || !shape
+    Card(
+        onClick = onClick,
+        cornerRadius = 22.dp,
+        insideMargin = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AppIcon(custom ?: entry.icon, 50.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = alias ?: entry.label,
+                        style = MiuixTheme.textStyles.body1,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (customized) {
+                        Spacer(Modifier.width(6.dp))
+                        ModifiedBadge()
+                    }
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = if (alias != null) "原名 ${entry.label} · ${entry.pkg}" else entry.pkg,
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(4.dp))
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AppIcon(bitmap: Bitmap, size: Dp) {
+    Image(
+        bitmap = bitmap.asImageBitmap(),
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier
+            .size(size)
+            .clip(RoundedCornerShape(size * 0.29f)),
+    )
+}
+
+@Composable
+private fun ModifiedBadge() {
+    Box(
+        Modifier
+            .clip(CircleShape)
+            .background(MiuixTheme.colorScheme.primaryContainer)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+    ) {
+        Text(
+            text = "已修改",
+            style = MiuixTheme.textStyles.footnote2,
+            color = MiuixTheme.colorScheme.onPrimaryContainer,
+        )
+    }
+}
+
+// ---------------------------------------------------------------- 编辑页
+
+@Composable
+private fun EditorScreen(
+    context: Context,
+    entry: AppEntry,
+    revision: Int,
+    topPadding: Dp,
+    onBack: () -> Unit,
+    onSave: (name: String, iconBase64: String?, iconCleared: Boolean, shape: Boolean, applyNow: Boolean) -> Unit,
+    onReset: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var nameField by remember(entry.key) {
+        mutableStateOf(TextFieldValue(ConfigStore.customName(context, entry.key) ?: ""))
+    }
+    var shape by remember(entry.key) { mutableStateOf(ConfigStore.shapeEnabled(context, entry.key)) }
+    val existingCustom = remember(entry.key, revision) { ConfigStore.customIconBitmap(context, entry.key) }
+    var newIconBitmap by remember(entry.key) { mutableStateOf<Bitmap?>(null) }
+    var newIconBase64 by remember(entry.key) { mutableStateOf<String?>(null) }
+    var iconCleared by remember(entry.key) { mutableStateOf(false) }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching { encodeSquareIcon(context, uri, 256) }.getOrNull()
+                }
+                if (result != null) {
+                    newIconBitmap = result.second
+                    newIconBase64 = result.first
+                    iconCleared = false
+                } else {
+                    Toast.makeText(context, "读取图片失败", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    BackHandler(enabled = true) { onBack() }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp + topPadding, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Card(
+            cornerRadius = 24.dp,
+            insideMargin = PaddingValues(16.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AppIcon(entry.icon, 58.dp)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = entry.label,
+                        style = MiuixTheme.textStyles.body1,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = entry.pkg,
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (entry.userId != 0) {
+                        Text(
+                            text = "分身用户 ${entry.userId}",
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                }
+            }
+        }
+
+        // 键盘弹出时会遮住页面底部的按钮，所以保存入口在顶部也放一份，
+        // 输入完名称无需收起键盘/滚动就能直接保存。
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Button(
+                onClick = {
+                    onSave(nameField.text, newIconBase64, iconCleared, shape, true)
+                },
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColorsPrimary(),
+            ) {
+                Text("保存并应用")
+            }
+            Button(
+                onClick = { onSave(nameField.text, newIconBase64, iconCleared, shape, false) },
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("仅保存")
+            }
+        }
+
+        SectionLabel("显示名称")
+        Card(
+            cornerRadius = 24.dp,
+            insideMargin = PaddingValues(12.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            TextField(
+                value = nameField,
+                onValueChange = { nameField = it },
+                label = "新名称",
+                useLabelAsPlaceholder = true,
+                singleLine = true,
+                trailingIcon = if (nameField.text.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { nameField = TextFieldValue("") }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "清空名称",
+                                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                } else null,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(
+                    onDone = {
+                        onSave(nameField.text, newIconBase64, iconCleared, shape, true)
+                    },
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        Text(
+            text = "留空保存 = 恢复原名；名称不改包名，也不影响应用签名。",
+            style = MiuixTheme.textStyles.footnote2,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            modifier = Modifier.padding(horizontal = 6.dp),
+        )
+
+        SectionLabel("图标")
+        Card(
+            cornerRadius = 24.dp,
+            insideMargin = PaddingValues(16.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val preview: Bitmap = when {
+                        iconCleared -> entry.icon
+                        newIconBitmap != null -> newIconBitmap!!
+                        existingCustom != null -> existingCustom
+                        else -> entry.icon
+                    }
+                    Box(
+                        Modifier
+                            .size(96.dp)
+                            .clip(RoundedCornerShape(27.dp))
+                            .background(MiuixTheme.colorScheme.surfaceContainerHigh),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        AppIcon(preview, 96.dp)
+                    }
+                    Spacer(Modifier.width(16.dp))
+                    Column(
+                        Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Button(
+                            onClick = {
+                                picker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColorsPrimary(),
+                        ) {
+                            Text("选择图片")
+                        }
+                        TextButton(
+                            text = "恢复原图标",
+                            onClick = {
+                                newIconBitmap = null
+                                newIconBase64 = null
+                                iconCleared = true
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+                Text(
+                    text = "建议使用方形满版图片，自动居中裁成 256×256；桌面图标会按当前主题轮廓裁切。",
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MiuixTheme.colorScheme.surfaceContainerHigh)
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Warning,
+                        contentDescription = null,
+                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "更换图标后会导致动态图标效果消失",
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "套用主题形状",
+                            style = MiuixTheme.textStyles.body1,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "仅影响通知、设置等系统界面；桌面图标始终按主题形状裁切。",
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(checked = shape, onCheckedChange = { shape = it })
+                }
+            }
+        }
+
+        Spacer(Modifier.height(2.dp))
+        Button(
+            onClick = {
+                onSave(nameField.text, newIconBase64, iconCleared, shape, true)
+            },
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColorsPrimary(),
+        ) {
+            Text("保存并应用")
+        }
+        TextButton(
+            text = "仅保存配置",
+            onClick = { onSave(nameField.text, newIconBase64, iconCleared, shape, false) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        TextButton(
+            text = "恢复默认",
+            onClick = onReset,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            text = "「保存并应用」在页面顶部也有按钮；输入法右下角「完成/确定」也可直接保存。保存后会写入配置，再写入桌面图标并重启桌面；仅改名称时则直接重启桌面。",
+            style = MiuixTheme.textStyles.footnote2,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 2.dp),
+        )
+    }
+}
+
+// ---------------------------------------------------------------- 设置页
+
+@Composable
+private fun SettingsScreen(
+    context: Context,
+    rootOk: Boolean,
+    hookActive: Boolean,
+    revision: Int,
+    topPadding: Dp,
+    busy: Boolean,
+    onApply: () -> Unit,
+    onRecheck: () -> Unit,
+) {
+    val customized = remember(revision) { ConfigStore.customizedCount(context) }
+    val icons = remember(revision) { ConfigStore.iconCount(context) }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp + topPadding, bottom = 168.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        SectionLabel("运行状态")
+        Card(cornerRadius = 24.dp, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(vertical = 4.dp)) {
+                BasicComponent(
+                    title = "系统框架 Hook",
+                    summary = if (hookActive) "已就绪；保存名称后重启桌面即可生效"
+                    else "未检测到；请确认作用域含「系统框架」并重启手机",
+                    startAction = { StatusDot(if (hookActive) Color(0xFF34C77B) else Color(0xFFF0A33A)) },
+                )
+                BasicComponent(
+                    title = "Root 权限",
+                    summary = if (rootOk) "KernelSU 已授权，可写入主题图标并重启桌面"
+                    else "未授权；请在 KernelSU 里允许「HyperIconName」使用 root",
+                    startAction = { StatusDot(if (rootOk) Color(0xFF34C77B) else Color(0xFFF0A33A)) },
+                )
+                BasicComponent(
+                    title = "已自定义",
+                    summary = "$customized 个应用 · $icons 个自定义图标",
+                    startAction = {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = null,
+                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            modifier = Modifier
+                                .padding(top = 4.dp, end = 10.dp)
+                                .size(20.dp),
+                        )
+                    },
+                )
+            }
+        }
+
+        SectionLabel("应用更改")
+        Card(
+            cornerRadius = 24.dp,
+            insideMargin = PaddingValues(16.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "配置保存后先发布给系统框架，再写入主题图标并重启桌面。",
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                Button(
+                    onClick = onApply,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !busy,
+                    colors = ButtonDefaults.buttonColorsPrimary(),
+                ) {
+                    Text("写入图标并重启桌面")
+                }
+                TextButton(
+                    text = "重新检测状态",
+                    onClick = onRecheck,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !busy,
+                )
+            }
+        }
+
+        Text(
+            text = "HyperIconName · HyperOS 4 / Android 17",
+            style = MiuixTheme.textStyles.footnote2,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp),
+        )
+    }
+}
+
+// ---------------------------------------------------------------- 关于页
+
+@Composable
+private fun AboutScreen(topPadding: Dp) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val uriHandler = LocalUriHandler.current
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp + topPadding, bottom = 168.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 4.dp, top = 6.dp, end = 4.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Image(
+                painter = painterResource(R.drawable.brand_mark),
+                contentDescription = null,
+                modifier = Modifier
+                    .size(64.dp)
+                    .clip(RoundedCornerShape(18.dp)),
+            )
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "HyperIconName",
+                    style = MiuixTheme.textStyles.title2,
+                    fontWeight = FontWeight.Bold,
+                    color = MiuixTheme.colorScheme.onBackground,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "v2.0.10 · 应用名称与图标定制 · LSPosed 模块",
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    lineHeight = 18.sp,
+                )
+            }
+        }
+
+        SectionLabel("模块")
+        Card(cornerRadius = 24.dp, modifier = Modifier.fillMaxWidth()) {
+            Column {
+                AboutValueRow("版本", "2.0.10")
+                ThinDivider()
+                AboutValueRow("开发者", "l77333")
+            }
+        }
+
+        SectionLabel("关于")
+        Card(cornerRadius = 24.dp, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(vertical = 4.dp)) {
+                AboutLinkRow(
+                    title = "反馈与建议",
+                    summary = "生成报告日志：/sdcard/iconname_report.txt",
+                    onClick = {
+                        Toast.makeText(context, "正在生成报告…", Toast.LENGTH_SHORT).show()
+                        scope.launch {
+                            val msg = withContext(Dispatchers.IO) { ConfigStore.exportReport(context) }
+                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                        }
+                    },
+                )
+            }
+        }
+
+        SectionLabel("使用说明")
+        Card(
+            cornerRadius = 24.dp,
+            insideMargin = PaddingValues(16.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                InfoBullet(1, "在「应用」里选一个应用，填新名称、选新图标，点「保存并应用」。")
+                InfoBullet(2, "桌面名称由系统框架 Hook 提供；桌面图标写入 /data/system/theme/icons，按当前主题轮廓裁切。")
+                InfoBullet(3, "通知、设置、手机管家等处的名称与图标，需要在 LSPosed 中为对应应用勾选作用域。")
+                InfoBullet(4, "换主题或主题被系统重置后，模块会自动补写图标；10 分钟内最多自动重试 3 次。")
+                InfoBullet(5, "恢复原图标：进入应用 → 点「恢复原图标」→「保存并应用」。桌面图标会从原始主题包重新生成。")
+                InfoBullet(6, "应用分身可以改名称；主题图标包按包名索引，分身暂不支持独立桌面图标。")
+            }
+        }
+
+        SectionLabel("致谢")
+        Card(cornerRadius = 24.dp, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(vertical = 4.dp)) {
+                ThanksItem("Miuix", "界面组件库 · https://github.com/compose-miuix-ui/miuix") {
+                    uriHandler.openUri("https://github.com/compose-miuix-ui/miuix")
+                }
+                ThanksItem("LSPosed", "https://github.com/LSPosed/LSPosed") {
+                    uriHandler.openUri("https://github.com/LSPosed/LSPosed")
+                }
+                ThanksItem("libxposed", "Modern Xposed API 102 · https://github.com/libxposed/api") {
+                    uriHandler.openUri("https://github.com/libxposed/api")
+                }
+                ThanksItem("Facet", "改名与主题图标方案参考 · https://github.com/giuiu9527/Facet") {
+                    uriHandler.openUri("https://github.com/giuiu9527/Facet")
+                }
+                ThanksItem("Jetpack Compose / AndroidX", "https://developer.android.com/jetpack/androidx") {
+                    uriHandler.openUri("https://developer.android.com/jetpack/androidx")
+                }
+                ThanksItem("Kotlin", "https://kotlinlang.org") {
+                    uriHandler.openUri("https://kotlinlang.org")
+                }
+                ThanksItem("Android Open Source Project", "https://source.android.com") {
+                    uriHandler.openUri("https://source.android.com")
+                }
+            }
+        }
+
+        Text(
+            text = "本项目以 MIT 许可开源。\n感谢所有开源作者与贡献者。",
+            style = MiuixTheme.textStyles.footnote2,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp, bottom = 4.dp),
+        )
+    }
+}
+
+@Composable
+private fun AboutValueRow(label: String, value: String) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MiuixTheme.textStyles.body1,
+            color = MiuixTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = value,
+            style = MiuixTheme.textStyles.body1,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            textAlign = TextAlign.End,
+        )
+    }
+}
+
+@Composable
+private fun ThinDivider() {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .height(0.5.dp)
+            .background(MiuixTheme.colorScheme.dividerLine),
+    )
+}
+
+@Composable
+private fun AboutLinkRow(
+    title: String,
+    summary: String,
+    onClick: () -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 15.dp),
+    ) {
+        Text(
+            text = title,
+            style = MiuixTheme.textStyles.body1,
+            fontWeight = FontWeight.SemiBold,
+            color = MiuixTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = summary,
+            style = MiuixTheme.textStyles.footnote2,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            lineHeight = 19.sp,
+        )
+    }
+}
+
+@Composable
+private fun ThanksItem(
+    title: String,
+    summary: String,
+    onClick: () -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+    ) {
+        Text(
+            text = title,
+            style = MiuixTheme.textStyles.body1,
+            fontWeight = FontWeight.SemiBold,
+            color = MiuixTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = summary,
+            style = MiuixTheme.textStyles.footnote2,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            lineHeight = 19.sp,
+        )
+    }
+}
+
+// ---------------------------------------------------------------- 悬浮底栏（参考 HyperBarFollow v4.7.6）
+
+private data class NavTab(val label: String, val icon: ImageVector)
+
+@Composable
+private fun FloatingNavBar(
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val dark = isSystemInDarkTheme()
+    val density = LocalDensity.current
+    val pageBg = MiuixTheme.colorScheme.surface
+    val capsuleColor = if (dark) MiuixTheme.colorScheme.surfaceContainerHigh else Color.White
+    val selectedColor = MiuixTheme.colorScheme.onSurface
+    val unselectedColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val indicatorColor = if (dark) Color.White.copy(alpha = 0.13f) else Color.Black.copy(alpha = 0.07f)
+    val indicatorPressedColor = if (dark) Color.White.copy(alpha = 0.23f) else Color.Black.copy(alpha = 0.14f)
+    val shape = RoundedCornerShape(24.dp)
+    val tabs = remember {
+        listOf(
+            NavTab("应用", Icons.Rounded.Home),
+            NavTab("设置", Icons.Rounded.Tune),
+            NavTab("关于", Icons.Rounded.Info),
+        )
+    }
+    var pressedIndex by remember { mutableIntStateOf(-1) }
+    var dragging by remember { mutableStateOf(false) }
+    var dragCenterPx by remember { mutableStateOf<Float?>(null) }
+    var dragStretch by remember { mutableFloatStateOf(1f) }
+    // 选择完成后清掉按下态，让指示器继续以 selected 为最终目标落位。
+    LaunchedEffect(selected) { pressedIndex = -1 }
+
+    // 紧凑悬浮底栏：48dp 胶囊 + 4dp 间隙，只比小白条高一点。
+    // 底部用渐变遮罩渐渐过渡到页面背景（覆盖到屏幕最底部，包括手势小白条区域）。
+    Box(modifier.fillMaxWidth()) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(160.dp)
+                .align(Alignment.BottomCenter)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            pageBg.copy(alpha = 0f),
+                            pageBg.copy(alpha = 0.42f),
+                            pageBg.copy(alpha = 0.84f),
+                            pageBg.copy(alpha = 0.95f),
+                        ),
+                    ),
+                ),
+        )
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, bottom = 4.dp)
+                .height(48.dp)
+                .shadow(
+                    elevation = 10.dp,
+                    shape = shape,
+                    clip = false,
+                    ambientColor = Color.Black.copy(alpha = if (dark) 0.45f else 0.12f),
+                    spotColor = Color.Black.copy(alpha = if (dark) 0.55f else 0.18f),
+                )
+                .clip(shape)
+                .background(capsuleColor)
+                .border(
+                    width = 0.9.dp,
+                    brush = Brush.linearGradient(
+                        listOf(
+                            if (dark) Color.White.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.95f),
+                            Color.White.copy(alpha = 0.08f),
+                        ),
+                    ),
+                    shape = shape,
+                ),
+        ) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val itemWidth = maxWidth / tabs.size
+                val itemWidthPx = constraints.maxWidth / tabs.size.toFloat()
+                val capsuleWidthPx = constraints.maxWidth.toFloat()
+                val restWidthDp = itemWidth - 8.dp
+
+                val indicatorWidth by animateDpAsState(
+                    targetValue = restWidthDp * dragStretch,
+                    animationSpec = if (dragging && dragCenterPx != null) snap() else spring(dampingRatio = 0.72f, stiffness = 480f),
+                    label = "navIndicatorWidth",
+                )
+                val visualIndex = if (pressedIndex >= 0) pressedIndex else selected
+                val restOffset = itemWidth * visualIndex.toFloat() + 4.dp
+                val dragOffset = if (dragging) dragCenterPx?.let { centerPx ->
+                    val centerDp = with(density) { centerPx.toDp() }
+                    (centerDp - indicatorWidth / 2f).coerceIn(
+                        0.dp,
+                        (maxWidth - indicatorWidth).coerceAtLeast(0.dp),
+                    )
+                } else null
+                val indicatorOffset by animateDpAsState(
+                    targetValue = dragOffset ?: restOffset,
+                    animationSpec = if (dragging && dragCenterPx != null) snap() else spring(dampingRatio = 0.72f, stiffness = 480f),
+                    label = "navIndicatorOffset",
+                )
+                val indicatorScale by animateFloatAsState(
+                    targetValue = if (pressedIndex >= 0) 0.92f else 1f,
+                    label = "navIndicatorScale",
+                )
+
+                Box(
+                    Modifier
+                        .align(Alignment.CenterStart)
+                        .offset(x = indicatorOffset)
+                        .width(indicatorWidth)
+                        .height(40.dp)
+                        .graphicsLayer {
+                            scaleX = indicatorScale
+                            scaleY = indicatorScale
+                        }
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(if (pressedIndex >= 0) indicatorPressedColor else indicatorColor),
+                )
+
+                Row(
+                    Modifier
+                        .fillMaxSize()
+                        .pointerInput(selected, tabs.size, capsuleWidthPx) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val startX = down.position.x
+                                val downIndex = ((startX / itemWidthPx).toInt()).coerceIn(0, tabs.size - 1)
+                                pressedIndex = downIndex
+                                dragging = false
+                                dragCenterPx = null
+                                dragStretch = 1f
+                                var targetIndex = downIndex
+                                var released = false
+                                try {
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!change.pressed) {
+                                            targetIndex = ((change.position.x / itemWidthPx).toInt())
+                                                .coerceIn(0, tabs.size - 1)
+                                            released = true
+                                            change.consume()
+                                            break
+                                        }
+                                        val x = change.position.x.coerceIn(0f, capsuleWidthPx)
+                                        targetIndex = ((x / itemWidthPx).toInt()).coerceIn(0, tabs.size - 1)
+                                        pressedIndex = targetIndex
+                                        val dx = kotlin.math.abs(x - startX)
+                                        if (dragging || dx > with(density) { 4.dp.toPx() }) {
+                                            dragging = true
+                                            dragCenterPx = x
+                                            dragStretch = 1f + 0.18f * kotlin.math.min(1f, dx / itemWidthPx)
+                                        }
+                                        change.consume()
+                                    }
+                                } catch (t: Throwable) {
+                                    dragging = false
+                                    dragCenterPx = null
+                                    dragStretch = 1f
+                                    pressedIndex = -1
+                                    throw t
+                                }
+                                dragging = false
+                                dragCenterPx = null
+                                dragStretch = 1f
+                                if (released && targetIndex != selected && targetIndex in tabs.indices) {
+                                    // 保持按下态直到 selected 更新，指示器会从当前位置滑到新标签。
+                                    pressedIndex = targetIndex
+                                    onSelect(targetIndex)
+                                } else {
+                                    pressedIndex = -1
+                                }
+                            }
+                        },
+                ) {
+                    tabs.forEachIndexed { index, item ->
+                        val active = if (pressedIndex >= 0) pressedIndex == index else selected == index
+                        Column(
+                            Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .semantics {
+                                    this.selected = active
+                                    role = Role.Tab
+                                    onClick(label = "切换到${item.label}") {
+                                        if (selected != index) onSelect(index)
+                                        true
+                                    }
+                                },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(
+                                imageVector = item.icon,
+                                contentDescription = null,
+                                tint = if (active) selectedColor else unselectedColor,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(Modifier.height(1.dp))
+                            Text(
+                                text = item.label,
+                                style = MiuixTheme.textStyles.footnote2.copy(
+                                    fontSize = 10.sp,
+                                    lineHeight = 11.sp,
+                                ),
+                                color = if (active) selectedColor else unselectedColor,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text = text,
+        style = MiuixTheme.textStyles.subtitle,
+        color = MiuixTheme.colorScheme.onBackgroundVariant,
+        modifier = Modifier.padding(start = 6.dp, top = 8.dp, bottom = 1.dp),
+    )
+}
+
+@Composable
+private fun StatusDot(color: Color) {
+    Box(
+        Modifier
+            .padding(top = 5.dp, end = 10.dp)
+            .size(10.dp)
+            .clip(CircleShape)
+            .background(color),
+    )
+}
+
+@Composable
+private fun ScopeLine(title: String, desc: String, primary: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            imageVector = if (primary) Icons.Rounded.CheckCircle else Icons.Rounded.CheckCircle,
+            contentDescription = null,
+            tint = if (primary) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = title,
+            style = MiuixTheme.textStyles.body2,
+            fontWeight = FontWeight.SemiBold,
+            color = MiuixTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = desc,
+            style = MiuixTheme.textStyles.footnote2,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            modifier = Modifier.weight(1f),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun InfoBullet(index: Int, text: String) {
+    Row(verticalAlignment = Alignment.Top) {
+        Box(
+            Modifier
+                .padding(top = 1.dp)
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(MiuixTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "$index",
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.onPrimaryContainer,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = text,
+            style = MiuixTheme.textStyles.footnote2,
+            color = MiuixTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+            lineHeight = 21.sp,
+        )
+    }
+}
+
+// ---------------------------------------------------------------- 图片处理
+
+private fun encodeSquareIcon(context: Context, uri: Uri, px: Int): Pair<String, Bitmap> {
+    val source = ImageDecoder.createSource(context.contentResolver, uri)
+    val b = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+        decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE)
+        val min = minOf(info.size.width, info.size.height)
+        var sample = 1
+        while (min / (sample * 2) >= px) sample *= 2
+        decoder.setTargetSampleSize(sample)
+    }
+    val size = minOf(b.width, b.height)
+    val square = Bitmap.createBitmap(b, (b.width - size) / 2, (b.height - size) / 2, size, size)
+    val scaled = Bitmap.createScaledBitmap(square, px, px, true)
+    val out = java.io.ByteArrayOutputStream()
+    scaled.compress(Bitmap.CompressFormat.PNG, 100, out)
+    val b64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    return b64 to scaled
+}
