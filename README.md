@@ -6,7 +6,7 @@
 
 > **作者与仓库**：项目作者 / 开发者仍为酷安 **@l77333**；本仓库由 GitHub [@Yinqiu100102](https://github.com/Yinqiu100102) 整理上传，用于源码托管。
 >
-> 本仓库仅包含 v2.0.10 源码包内容，未附带下文提到的 `dist/` APK / 源码压缩包以及签名密钥。
+> 本仓库托管 v2.0.10 源码，未附带源代码压缩包和签名密钥；APK 请在 [Releases](https://github.com/Yinqiu100102/HyperIconName/releases/tag/v2.0.10) 下载。
 
 > **v2.0.10**：顶部与底部改回 **渐变到页面背景色（渐渐变白）** 的遮罩（之前试的 Haze 高斯模糊观感不对，已移除）；同时保留 HyperIconName 改名、R8 约 3 MB 小包体、48dp 紧凑可拖动底栏、点按滑动动画、页面切换动画、关于页使用说明、弹窗层级修复、动态图标提示。
 >
@@ -18,7 +18,7 @@
 
 ## 文件
 
-- **APK**：`dist/HyperIconName-v2.0.10.apk`（需按下方「构建」自行生成，本仓库未附带）
+- **APK**：[下载 v2.0.10](https://github.com/Yinqiu100102/HyperIconName/releases/tag/v2.0.10)（`HyperIconName-v2.0.10.apk`，作为 GitHub Release 附件发布，不提交进 Git 仓库）
 - **源码**：`app/`（Miuix UI + ModernHook + ThemeIcons）、`xposed-stub/`（API 102 编译桩）
 - **图标预览**：`docs/icon.png`
 - **源码包**：`dist/HyperIconName-v2.0.10-source.zip`（本仓库未附带，源码已直接托管在本仓库）
