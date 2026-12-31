@@ -1,5 +1,14 @@
 # Third-party notices
 
+## HyperOS 双开角标隐藏（研究参考）
+
+- Project: https://github.com/China-BlueFat/hyperos-dual-badge-hider
+- Used as: research reference for the HyperOS 4 launcher badge mechanism (Flutter/Rust reads
+  `ic_corp_icon_xspace*.png` through native `AAssetManager`) and the LSPosed `native_init` approach.
+- No source files or binaries from that project are bundled here. `app/src/main/cpp/badge_native.c`
+  and the compiled `libbadgenative.so` are independently written for this project; the hook is
+  limited to xspace assets and controlled by the in-app global switch.
+
 ## Miuix
 
 - Project: https://github.com/compose-miuix-ui/miuix

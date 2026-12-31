@@ -27,6 +27,8 @@ data class AppEntry(
 /** App 侧配置读写 + 把配置发布给 system_server / 各作用域进程。 */
 object ConfigStore {
     private const val SETTINGS_KEY = "iconname_config"
+    private const val BADGE_SETTINGS_KEY = "iconname_hide_dual_badge"
+    private const val BADGE_HIDE_PREF = "badge_hide"
     private const val DATA_DIR = "/data/system/iconname"
     private const val ICON_DIR = "$DATA_DIR/icons"
 
@@ -62,6 +64,34 @@ object ConfigStore {
 
     fun iconCount(ctx: Context): Int = prefs(ctx).all.count {
         it.key.startsWith(Const.ICON) && it.value is String && (it.value as String).isNotBlank()
+    }
+
+    /** 全局「隐藏双开应用左下角标识」开关，默认关闭。 */
+    fun badgeHide(ctx: Context): Boolean = prefs(ctx).getBoolean(BADGE_HIDE_PREF, false)
+
+    fun setBadgeHide(ctx: Context, enabled: Boolean): Boolean =
+        runCatching { prefs(ctx).edit().putBoolean(BADGE_HIDE_PREF, enabled).commit() }.getOrDefault(false)
+
+    /** 把全局角标开关发布给桌面进程（Settings.Global，供 ModernHook 在 Application.onCreate 读取）。 */
+    fun publishBadgeHide(ctx: Context, enabled: Boolean): String {
+        val value = if (enabled) 1 else 0
+        var err = runCatching { Settings.Global.putInt(ctx.contentResolver, BADGE_SETTINGS_KEY, value) }
+            .exceptionOrNull()
+        var readBack = runCatching { Settings.Global.getInt(ctx.contentResolver, BADGE_SETTINGS_KEY, 0) }.getOrNull()
+        if (err != null || readBack != value) {
+            RootShell.exec("pm grant ${ctx.packageName} android.permission.WRITE_SECURE_SETTINGS")
+            err = runCatching { Settings.Global.putInt(ctx.contentResolver, BADGE_SETTINGS_KEY, value) }
+                .exceptionOrNull()
+            readBack = runCatching { Settings.Global.getInt(ctx.contentResolver, BADGE_SETTINGS_KEY, 0) }.getOrNull()
+        }
+        if (err != null || readBack != value) {
+            val fallback = RootShell.exec("settings put global $BADGE_SETTINGS_KEY $value")
+            readBack = runCatching { Settings.Global.getInt(ctx.contentResolver, BADGE_SETTINGS_KEY, 0) }.getOrNull()
+            if (readBack != value) {
+                return "写入系统配置失败：${err?.message ?: fallback.ifBlank { "settings put 未生效" }}"
+            }
+        }
+        return "角标开关已写入系统"
     }
 
     fun save(
@@ -164,6 +194,8 @@ object ConfigStore {
             }
             err = null
         }
+        val badgeMsg = publishBadgeHide(ctx, badgeHide(ctx))
+        if (badgeMsg.startsWith("写入系统配置失败")) return badgeMsg
         return "配置已发布（${names.length()} 个名称，${icons.length()} 个图标）"
     }
 
@@ -197,7 +229,7 @@ object ConfigStore {
         val cmd = "{ " +
             "echo '=== HyperIconName report ==='; " +
             "date '+%Y-%m-%d %H:%M:%S'; " +
-            "echo 'app=2.0.10'; " +
+            "echo 'app=2.0.18'; " +
             "echo '-- device --'; " +
             "getprop ro.product.model; getprop ro.build.display.id; getprop ro.build.version.release; " +
             "getprop ro.mi.os.version.name; " +
@@ -210,8 +242,14 @@ object ConfigStore {
             "ls -lZ /data/system/iconname /data/system/theme 2>&1; " +
             "echo '-- hook.log (tail 1200) --'; " +
             "tail -n 1200 /data/system/iconname/hook.log 2>&1; " +
+            "echo '-- badge hide --'; " +
+            "settings get global iconname_hide_dual_badge; " +
+            "pidof com.miui.home; " +
+            "for p in \$(pidof com.miui.home); do grep badgenative /proc/\$p/maps 2>&1 | head -3; done; " +
             "echo '-- logcat IconName (last 400) --'; " +
             "logcat -d -t 400 -s IconName 2>&1; " +
+            "echo '-- logcat IconNameBadge (last 160) --'; " +
+            "logcat -d -t 160 -s IconNameBadge 2>&1; " +
             "} > /sdcard/iconname_report.txt 2>&1; " +
             "if [ -s /sdcard/iconname_report.txt ]; then echo DONE; else echo FAILED; fi"
         val out = RootShell.exec(cmd)
@@ -238,7 +276,10 @@ object ConfigStore {
                 if (pkg == Const.SELF || !seen.add(key)) continue
                 val label = runCatching { pm.getUserBadgedLabel(info.label, u).toString() }
                     .getOrElse { info.label?.toString() ?: pkg }
-                val icon = runCatching { info.getBadgedIcon(0).toBitmap(128, 128) }.getOrNull() ?: continue
+                val icon = runCatching { info.getBadgedIcon(0).toBitmap(128, 128) }.getOrNull()
+                    ?: runCatching { info.getIcon(0).toBitmap(128, 128) }.getOrNull()
+                    ?: runCatching { pm.getApplicationIcon(pkg).toBitmap(128, 128) }.getOrNull()
+                    ?: continue
                 out += AppEntry(pkg, key, uid, label, icon)
             }
         }

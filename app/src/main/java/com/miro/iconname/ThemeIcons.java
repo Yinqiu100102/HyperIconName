@@ -4,6 +4,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.pm.LauncherActivityInfo;
+import android.content.pm.LauncherApps;
 import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -14,6 +16,7 @@ import android.graphics.Path;
 import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
 import android.graphics.Rect;
+import android.graphics.drawable.Drawable;
 import android.util.Base64;
 
 import java.io.ByteArrayOutputStream;
@@ -24,6 +27,7 @@ import java.io.InputStream;
 import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -67,6 +71,12 @@ public final class ThemeIcons {
         try {
             SharedPreferences state = ctx.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE);
             Map<String, Bitmap> custom = customIcons(ctx);
+            // 写主题图标包后，未在包内的系统“拟物”图标可能退回普通形状。
+            // 为用户未自定义的「设置」补一张当前原图标，保持它的拟物外观。
+            if (!custom.isEmpty() && !custom.containsKey("com.android.settings")) {
+                Bitmap settingsIcon = originalIcon(ctx, "com.android.settings");
+                if (settingsIcon != null) custom.put("com.android.settings", settingsIcon);
+            }
             String stamp = stampOf(ctx);
             String lastStamp = state.getString(KEY_LAST_STAMP, "");
             String base = baseIcons();
@@ -169,12 +179,44 @@ public final class ThemeIcons {
             String k = e.getKey();
             if (!k.startsWith(Const.ICON) || !(e.getValue() instanceof String)) continue;
             String key = k.substring(Const.ICON.length());
-            if (key.contains("@")) continue;   // 主题包不分用户，分身用不上
+            // 主题图标包按包名索引，无法区分主应用和分身。分身（key 带 @999）
+            // 的图标改由桌面/框架进程的 LauncherActivityInfo.getIcon、PackageManager
+            // 图标 Hook 按用户提供；这里只写用户 0 的图标，避免主应用被分身的图标覆盖。
+            if (key.indexOf('@') > 0) continue;
             byte[] d = Base64.decode((String) e.getValue(), Base64.DEFAULT);
             Bitmap b = BitmapFactory.decodeByteArray(d, 0, d.length);
             if (b != null) m.put(key, b);
         }
         return m;
+    }
+
+    /** 读取系统当前对外的应用图标（优先 LauncherApps，能拿到 launcher 使用的拟物/动态图标）。 */
+    private static Bitmap originalIcon(Context ctx, String pkg) {
+        Drawable d = null;
+        try {
+            LauncherApps la = (LauncherApps) ctx.getSystemService(Context.LAUNCHER_APPS_SERVICE);
+            if (la != null) {
+                List<LauncherActivityInfo> list = la.getActivityList(pkg, android.os.Process.myUserHandle());
+                if (list != null && !list.isEmpty()) d = list.get(0).getBadgedIcon(0);
+            }
+        } catch (Throwable ignored) {
+        }
+        if (d == null) {
+            try {
+                d = ctx.getPackageManager().getApplicationIcon(pkg);
+            } catch (Throwable ignored) {
+            }
+        }
+        if (d == null) return null;
+        try {
+            Bitmap b = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(b);
+            d.setBounds(0, 0, 256, 256);
+            d.draw(c);
+            return b;
+        } catch (Throwable t) {
+            return null;
+        }
     }
 
     /** 当前图标配置的摘要，写进包里当标记。 */

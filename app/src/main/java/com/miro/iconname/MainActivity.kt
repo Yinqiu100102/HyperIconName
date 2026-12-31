@@ -10,21 +10,27 @@ import android.util.Base64
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,9 +48,12 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -114,6 +123,7 @@ import com.miro.iconname.data.AppEntry
 import com.miro.iconname.data.ConfigStore
 import com.miro.iconname.data.RootShell
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -135,6 +145,24 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        const val ACTION_SCROLL_TOP = "com.miro.iconname.SCROLL_TOP"
+        @Volatile
+        var isForeground = false
+    }
+
+    override fun onResume() {
+        super.onResume()
+        isForeground = true
+        // 每次回到前台清空旧的信号，避免下次打开时误触发回顶。
+        ScrollTopBus.tick = 0L
+    }
+
+    override fun onPause() {
+        isForeground = false
+        super.onPause()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -178,6 +206,12 @@ private data class DialogSpec(
     val onConfirm: (() -> Unit)? = null,
 )
 
+/** 角标隐藏功能暂时隐藏入口；底层 BADGE_HIDE_FEATURE 同步关闭。 */
+private const val SHOW_BADGE_HIDE_UI = false
+
+/** HyperOS 应用分身固定为 user 999；额外多开模块会使用 998..991，同样视为分身。 */
+private fun isCloneProfile(userId: Int): Boolean = userId in 991..999
+
 @Composable
 private fun IconNameApp() {
     val context = LocalContext.current
@@ -193,14 +227,30 @@ private fun IconNameApp() {
     var busy by remember { mutableStateOf(false) }
     var busyTitle by remember { mutableStateOf("") }
     var dialog by remember { mutableStateOf<DialogSpec?>(null) }
+    val homeListState = rememberLazyListState()
+    val settingsScroll = rememberScrollState()
+    val aboutScroll = rememberScrollState()
+    val editorScroll = rememberScrollState()
+    val editorProgress = remember { Animatable(0f) }
+    var editorClosing by remember { mutableStateOf(false) }
+    val uiPrefs = remember { context.getSharedPreferences("ui", Context.MODE_PRIVATE) }
+    var predictiveBack by rememberSaveable { mutableStateOf(uiPrefs.getBoolean("predictive_back", true)) }
+    var needsReboot by remember { mutableStateOf(false) }
+    var hideDualBadge by remember { mutableStateOf(ConfigStore.badgeHide(context)) }
+    var editorResetTick by remember { mutableIntStateOf(0) }
 
     suspend fun refreshRuntime() {
         val runtime = withContext(Dispatchers.IO) {
             val root = RootShell.hasRoot()
-            root to (if (root) RootShell.hookActive() else false)
+            val bootAt = System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime()
+            val updatedAfterBoot = runCatching {
+                context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime > bootAt + 2000L
+            }.getOrDefault(false)
+            Triple(root, if (root) RootShell.hookActive() else false, updatedAfterBoot)
         }
         rootOk = runtime.first
         hookActive = runtime.second
+        needsReboot = runtime.third
     }
 
     fun loadAppList() {
@@ -222,7 +272,7 @@ private fun IconNameApp() {
         }
     }
 
-    fun runBusy(title: String, block: () -> String) {
+    fun runBusy(title: String, successTitle: String = "操作完成", block: () -> String) {
         if (busy) return
         dialog = null
         busy = true
@@ -235,7 +285,7 @@ private fun IconNameApp() {
             refreshRuntime()
             val failed = msg.contains("失败") || msg.contains("无法") || msg.contains("ERROR")
             dialog = DialogSpec(
-                title = if (failed) "操作未完成" else "操作完成",
+                title = if (failed) "操作未完成" else successTitle,
                 message = msg,
             )
         }
@@ -245,6 +295,76 @@ private fun IconNameApp() {
         val pub = ConfigStore.publish(context)
         if (pub.startsWith("写入系统配置失败")) pub
         else pub + "\n" + ConfigStore.applyIconsAndRestart(context)
+    }
+
+    // 全局「隐藏双开应用角标」。开启/关闭后写 Settings.Global 并重启桌面，
+    // 系统桌面进程会在下次启动时读取开关并切换 native 角标 Hook。
+    fun applyHideDualBadge(enabled: Boolean) {
+        if (busy) return
+        val previous = hideDualBadge
+        hideDualBadge = enabled
+        dialog = null
+        busy = true
+        busyTitle = if (enabled) "正在隐藏双开角标并重启桌面…" else "正在恢复双开角标并重启桌面…"
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    if (!ConfigStore.setBadgeHide(context, enabled)) {
+                        false to "保存角标设置失败"
+                    } else {
+                        val pub = ConfigStore.publishBadgeHide(context, enabled)
+                        if (pub.startsWith("写入系统配置失败") || pub.startsWith("失败")) {
+                            ConfigStore.setBadgeHide(context, previous)
+                            false to pub
+                        } else {
+                            val restart = ConfigStore.restartHome(context)
+                            val note = if (enabled) {
+                                "已开启：桌面所有双开应用的黄色角标都会隐藏。"
+                            } else {
+                                "已关闭：桌面双开应用的黄色角标会恢复显示。"
+                            }
+                            true to "$note\n$restart\n\n如果桌面没有变化，请确认 LSPosed 作用域已勾选「系统桌面」，并在更新模块后完整重启手机。"
+                        }
+                    }
+                } catch (t: Throwable) {
+                    runCatching { ConfigStore.setBadgeHide(context, previous) }
+                    false to "失败：${t.message ?: t.javaClass.simpleName}"
+                }
+            }
+            if (!result.first) hideDualBadge = previous
+            busy = false
+            refreshRuntime()
+            dialog = DialogSpec(
+                title = if (result.first) "操作完成" else "操作未完成",
+                message = result.second,
+            )
+        }
+    }
+
+    fun openEditor(entry: AppEntry) {
+        if (editing != null) return
+        editorClosing = false
+        editorResetTick = 0
+        editing = entry
+        scope.launch {
+            editorProgress.snapTo(0f)
+            editorProgress.animateTo(1f, tween(durationMillis = 330, easing = FastOutSlowInEasing))
+        }
+    }
+
+    fun closeEditor(after: () -> Unit = {}) {
+        if (editing == null) {
+            after()
+            return
+        }
+        if (editorClosing) return
+        editorClosing = true
+        scope.launch {
+            editorProgress.animateTo(0f, tween(durationMillis = 260, easing = FastOutSlowInEasing))
+            editing = null
+            editorClosing = false
+            after()
+        }
     }
 
     fun saveEntry(
@@ -257,12 +377,13 @@ private fun IconNameApp() {
     ) {
         ConfigStore.save(context, entry.key, name, iconBase64, iconCleared, shape)
         revision++
-        editing = null
-        if (applyNow) {
-            applyAll()
-        } else {
-            runBusy("正在保存配置…") {
-                ConfigStore.publish(context)
+        closeEditor {
+            if (applyNow) {
+                applyAll()
+            } else {
+                runBusy("正在保存配置…") {
+                    ConfigStore.publish(context)
+                }
             }
         }
     }
@@ -281,11 +402,21 @@ private fun IconNameApp() {
     }
 
     val showingEditor = editing != null
+    val navBarVisible = !showingEditor && dialog == null && !busy
+    val navBarAlpha by animateFloatAsState(
+        targetValue = if (navBarVisible) 1f else 0f,
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "navBarAlpha",
+    )
     val pagerState = rememberPagerState(initialPage = tab, pageCount = { 3 })
-    var topBarAreaPx by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     val pageBg = MiuixTheme.colorScheme.surface
-    val topBarContentPadding = (with(density) { topBarAreaPx.toDp() } - 16.dp).coerceAtLeast(0.dp)
+    var mainTopBarAreaPx by remember { mutableIntStateOf(0) }
+    var editorTopBarAreaPx by remember { mutableIntStateOf(0) }
+    val mainTopBarPadding = (with(density) { mainTopBarAreaPx.toDp() } - 16.dp).coerceAtLeast(0.dp)
+    val editorTopBarPadding = if (editorTopBarAreaPx > 0) {
+        (with(density) { editorTopBarAreaPx.toDp() } - 16.dp).coerceAtLeast(0.dp)
+    } else mainTopBarPadding
 
     LaunchedEffect(tab) {
         if (!showingEditor && pagerState.currentPage != tab) {
@@ -299,20 +430,24 @@ private fun IconNameApp() {
                 if (settled != tab) tab = settled
             }
     }
+    // SystemUI 的 StatusBarClickTool Hook 发来的「点击状态栏」信号。
+    val scrollTick = ScrollTopBus.tick
+    LaunchedEffect(scrollTick) {
+        if (scrollTick == 0L || dialog != null || busy) return@LaunchedEffect
+        if (editing != null) {
+            editorScroll.animateScrollTo(0)
+        } else {
+            when (tab) {
+                0 -> homeListState.animateScrollToItem(0)
+                1 -> settingsScroll.animateScrollTo(0)
+                else -> aboutScroll.animateScrollTo(0)
+            }
+        }
+    }
 
-    val topBarContent: @Composable () -> Unit = {
-        if (showingEditor) {
-            SmallTopAppBar(
-                title = "编辑应用",
-                subtitle = "名称、图标与主题形状",
-                color = Color.Transparent,
-                navigationIcon = {
-                    IconButton(onClick = { editing = null }) {
-                        Icon(Icons.Rounded.ArrowBack, contentDescription = "返回", modifier = Modifier.size(24.dp))
-                    }
-                },
-            )
-        } else if (tab == 0) {
+    // 主页层自己的顶栏（随 Pager 一起做视差滑动，不再固定在屏幕上）。
+    val mainTopBarContent: @Composable () -> Unit = {
+        if (tab == 0) {
             SmallTopAppBar(
                 title = "HyperIconName",
                 subtitle = "HyperOS 4 · 桌面定制",
@@ -339,6 +474,47 @@ private fun IconNameApp() {
         }
     }
 
+    // 编辑页层自己的顶栏（跟编辑页一起从右侧滑入、滑出）。
+    val editorTopBarContent: @Composable () -> Unit = {
+        SmallTopAppBar(
+            title = "编辑应用",
+            subtitle = "名称、图标与主题形状",
+            color = Color.Transparent,
+            navigationIcon = {
+                IconButton(onClick = { closeEditor() }) {
+                    Icon(Icons.Rounded.ArrowBack, contentDescription = "返回", modifier = Modifier.size(24.dp))
+                }
+            },
+        )
+    }
+
+    // 返回：编辑页支持 Android 预测性返回（跟随手势），关闭开关时退回普通返回。
+    if (showingEditor && dialog == null && !busy) {
+        if (predictiveBack) {
+            PredictiveBackHandler { progress ->
+                editorClosing = true
+                try {
+                    progress.collect { event ->
+                        editorProgress.snapTo((1f - event.progress).coerceIn(0f, 1f))
+                    }
+                    editorProgress.animateTo(0f, tween(durationMillis = 160, easing = FastOutSlowInEasing))
+                    editing = null
+                } catch (e: CancellationException) {
+                    // 取消返回手势时，本回调所在的协程已被取消，直接在这里 animateTo 会立刻
+                    // 被取消，编辑页停在半开状态，左侧露出一条主页。改在组合作用域里回弹。
+                    scope.launch {
+                        editorProgress.animateTo(1f, tween(durationMillis = 220, easing = FastOutSlowInEasing))
+                    }
+                    throw e
+                } finally {
+                    editorClosing = false
+                }
+            }
+        } else {
+            BackHandler { closeEditor() }
+        }
+    }
+
     Box(Modifier.fillMaxSize()) {
         Scaffold(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -348,37 +524,20 @@ private fun IconNameApp() {
                     .fillMaxSize()
                     .padding(padding),
             ) {
-                if (showingEditor) {
-                    val entry = editing!!
-                    EditorScreen(
-                        context = context,
-                        entry = entry,
-                        revision = revision,
-                        topPadding = topBarContentPadding,
-                        onBack = { editing = null },
-                        onSave = { name, b64, cleared, shape, applyNow ->
-                            saveEntry(entry, name, b64, cleared, shape, applyNow)
+                val editorEntry = editing
+
+                // 主页层：Pager + 主页自己的顶栏；进入编辑/返回手势时整体做 1/4 视差。
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            translationX = -editorProgress.value * size.width * 0.25f
                         },
-                        onReset = {
-                            dialog = DialogSpec(
-                                title = "恢复默认",
-                                message = "将清除「${entry.label}」的自定义名称、图标与形状设置。\n桌面图标需要再点一次「写入图标并重启桌面」才会恢复。",
-                                confirmText = "恢复默认",
-                                cancelText = "取消",
-                                onConfirm = {
-                                    ConfigStore.reset(context, entry.key)
-                                    revision++
-                                    editing = null
-                                    runBusy("正在保存配置…") { ConfigStore.publish(context) }
-                                },
-                            )
-                        },
-                    )
-                } else {
+                ) {
                     HorizontalPager(
                         state = pagerState,
                         modifier = Modifier.fillMaxSize(),
-                        userScrollEnabled = !busy && dialog == null,
+                        userScrollEnabled = editorEntry == null && !busy && dialog == null,
                     ) { page ->
                         when (page) {
                             0 -> HomeScreen(
@@ -386,25 +545,95 @@ private fun IconNameApp() {
                                 apps = apps,
                                 loading = loading,
                                 revision = revision,
-                                topPadding = topBarContentPadding,
+                                topPadding = mainTopBarPadding,
+                                listState = homeListState,
                                 rootOk = rootOk,
                                 hookActive = hookActive,
-                                onOpen = { editing = it },
+                                needsReboot = needsReboot,
+                                onOpen = { openEditor(it) },
                             )
 
                             1 -> SettingsScreen(
                                 context = context,
                                 rootOk = rootOk,
                                 hookActive = hookActive,
+                                needsReboot = needsReboot,
+                                hasCloneApps = apps.any { isCloneProfile(it.userId) },
+                                hideDualBadge = hideDualBadge,
+                                onHideDualBadgeChange = { applyHideDualBadge(it) },
                                 revision = revision,
-                                topPadding = topBarContentPadding,
+                                topPadding = mainTopBarPadding,
+                                scrollState = settingsScroll,
+                                predictiveBack = predictiveBack,
+                                onPredictiveBackChange = { enabled ->
+                                    predictiveBack = enabled
+                                    uiPrefs.edit().putBoolean("predictive_back", enabled).apply()
+                                },
                                 busy = busy,
                                 onApply = { applyAll() },
                                 onRecheck = { reload() },
                             )
 
-                            else -> AboutScreen(topPadding = topBarContentPadding)
+                            else -> AboutScreen(
+                                topPadding = mainTopBarPadding,
+                                scrollState = aboutScroll,
+                            )
                         }
+                    }
+                    // 主页的顶栏属于主页层，跟 Pager 一起平移。
+                    TopBarFade(onHeight = { mainTopBarAreaPx = it }) { mainTopBarContent() }
+                    // 被编辑页覆盖时压暗主页（参考 MiuixDefault 的轻微透明衰减）。
+                    if (editorProgress.value > 0f) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .background(Color.Black.copy(alpha = 0.42f * editorProgress.value)),
+                        )
+                    }
+                }
+
+                // 编辑页层：整页 + 自己的顶栏一起滑动，不透明背景，避免主页透出。
+                if (editorEntry != null) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                translationX = (1f - editorProgress.value) * size.width
+                            }
+                            .background(pageBg),
+                    ) {
+                        EditorScreen(
+                            context = context,
+                            entry = editorEntry,
+                            revision = revision,
+                            topPadding = editorTopBarPadding,
+                            scrollState = editorScroll,
+                            resetTick = editorResetTick,
+                            badgeHide = hideDualBadge,
+                            onBadgeHideChange = { applyHideDualBadge(it) },
+                            onSave = { name, b64, cleared, shape, applyNow ->
+                                saveEntry(editorEntry, name, b64, cleared, shape, applyNow)
+                            },
+                            onReset = {
+                                dialog = DialogSpec(
+                                    title = "恢复默认",
+                                    message = "将清除「${editorEntry.label}」的自定义名称、图标与形状设置，并恢复桌面默认显示。\n完成后仍会停留在此编辑页。",
+                                    confirmText = "恢复默认",
+                                    cancelText = "取消",
+                                    onConfirm = {
+                                        ConfigStore.reset(context, editorEntry.key)
+                                        revision++
+                                        editorResetTick++
+                                        runBusy("正在恢复默认并刷新桌面…", successTitle = "恢复完成") {
+                                            val pub = ConfigStore.publish(context)
+                                            if (pub.startsWith("写入系统配置失败")) pub
+                                            else pub + "\n" + ConfigStore.applyIconsAndRestart(context)
+                                        }
+                                    },
+                                )
+                            },
+                        )
+                        TopBarFade(onHeight = { editorTopBarAreaPx = it }) { editorTopBarContent() }
                     }
                 }
 
@@ -450,37 +679,39 @@ private fun IconNameApp() {
         }
         }
 
-        // 顶部背景模糊遮罩：内容从下方滚过，渐变到页面背景色（与 HyperBarFollow TopBar 一致）。
-        // 显示对话框时隐藏，避免盖住 Miuix 弹窗的遮罩层。
-        if (dialog == null && !busy) {
-            Box(
-                Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                pageBg,
-                                pageBg.copy(alpha = 0.97f),
-                                pageBg.copy(alpha = 0.80f),
-                                pageBg.copy(alpha = 0f),
-                            ),
-                        ),
-                    )
-                    .onSizeChanged { topBarAreaPx = it.height }
-                    .padding(bottom = 24.dp),
-            ) {
-                topBarContent()
-            }
-        }
-
-        if (!showingEditor && dialog == null && !busy) {
+        if (navBarVisible || navBarAlpha > 0.001f) {
             FloatingNavBar(
                 selected = tab,
                 onSelect = { tab = it },
-                modifier = Modifier.align(Alignment.BottomCenter),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .graphicsLayer { alpha = navBarAlpha },
             )
         }
+    }
+}
+
+/** 顶栏 + 向下 24dp 渐变遮罩；属于它所在的页面层，会跟着页面一起滑动。 */
+@Composable
+private fun TopBarFade(onHeight: (Int) -> Unit, content: @Composable () -> Unit) {
+    val bg = MiuixTheme.colorScheme.surface
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        bg,
+                        bg.copy(alpha = 0.97f),
+                        bg.copy(alpha = 0.80f),
+                        bg.copy(alpha = 0f),
+                    ),
+                ),
+            )
+            .onSizeChanged { onHeight(it.height) }
+            .padding(bottom = 24.dp),
+    ) {
+        content()
     }
 }
 
@@ -493,8 +724,10 @@ private fun HomeScreen(
     loading: Boolean,
     revision: Int,
     topPadding: Dp,
+    listState: LazyListState,
     rootOk: Boolean,
     hookActive: Boolean,
+    needsReboot: Boolean,
     onOpen: (AppEntry) -> Unit,
 ) {
     var search by remember { mutableStateOf(TextFieldValue("")) }
@@ -515,12 +748,18 @@ private fun HomeScreen(
     }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp + topPadding, bottom = 168.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            HeroCard(hookActive = hookActive, rootOk = rootOk, customized = customized)
+            HeroCard(
+                hookActive = hookActive,
+                rootOk = rootOk,
+                customized = customized,
+                needsReboot = needsReboot,
+            )
         }
         item {
             TextField(
@@ -616,14 +855,16 @@ private fun HomeScreen(
 }
 
 @Composable
-private fun HeroCard(hookActive: Boolean, rootOk: Boolean, customized: Int) {
+private fun HeroCard(hookActive: Boolean, rootOk: Boolean, customized: Int, needsReboot: Boolean) {
     val shape = RoundedCornerShape(28.dp)
     val dotColor = when {
+        needsReboot -> Color(0xFFFFD166)
         hookActive -> Color(0xFF8CFFD9)
         rootOk -> Color(0xFFFFD166)
         else -> Color(0xFFFF9F9F)
     }
     val statusText = when {
+        needsReboot -> "模块已更新，重启手机后生效"
         hookActive -> "系统框架已就绪"
         rootOk -> "等待系统框架 Hook"
         else -> "Root 未授权"
@@ -825,7 +1066,10 @@ private fun EditorScreen(
     entry: AppEntry,
     revision: Int,
     topPadding: Dp,
-    onBack: () -> Unit,
+    scrollState: ScrollState,
+    resetTick: Int,
+    badgeHide: Boolean,
+    onBadgeHideChange: (Boolean) -> Unit,
     onSave: (name: String, iconBase64: String?, iconCleared: Boolean, shape: Boolean, applyNow: Boolean) -> Unit,
     onReset: () -> Unit,
 ) {
@@ -838,6 +1082,15 @@ private fun EditorScreen(
     var newIconBitmap by remember(entry.key) { mutableStateOf<Bitmap?>(null) }
     var newIconBase64 by remember(entry.key) { mutableStateOf<String?>(null) }
     var iconCleared by remember(entry.key) { mutableStateOf(false) }
+
+    LaunchedEffect(resetTick) {
+        if (resetTick == 0) return@LaunchedEffect
+        nameField = TextFieldValue("")
+        shape = true
+        newIconBitmap = null
+        newIconBase64 = null
+        iconCleared = false
+    }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
@@ -856,12 +1109,10 @@ private fun EditorScreen(
         }
     }
 
-    BackHandler(enabled = true) { onBack() }
-
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(start = 16.dp, end = 16.dp, top = 8.dp + topPadding, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -897,6 +1148,44 @@ private fun EditorScreen(
                         )
                     }
                 }
+            }
+        }
+
+        if (entry.userId != 0) {
+            Text(
+                text = "名称、图标与主题形状可以按分身单独设置；系统桌面和应用信息会优先显示分身自己的设置。若桌面仍显示主应用，请重启桌面后再看。",
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.padding(horizontal = 6.dp),
+            )
+            if (SHOW_BADGE_HIDE_UI) {
+            Card(cornerRadius = 24.dp, modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { onBadgeHideChange(!badgeHide) }
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "隐藏双开应用角标（全局）",
+                            style = MiuixTheme.textStyles.body1,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MiuixTheme.colorScheme.onSurface,
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = "开启后隐藏桌面所有双开应用的黄色角标；需要 LSPosed 启用模块并完整重启手机（固定作用域已包含系统桌面）。",
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            lineHeight = 19.sp,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(checked = badgeHide, onCheckedChange = { onBadgeHideChange(it) })
+                }
+            }
             }
         }
 
@@ -1098,8 +1387,15 @@ private fun SettingsScreen(
     context: Context,
     rootOk: Boolean,
     hookActive: Boolean,
+    needsReboot: Boolean,
+    hasCloneApps: Boolean,
+    hideDualBadge: Boolean,
+    onHideDualBadgeChange: (Boolean) -> Unit,
     revision: Int,
     topPadding: Dp,
+    scrollState: ScrollState,
+    predictiveBack: Boolean,
+    onPredictiveBackChange: (Boolean) -> Unit,
     busy: Boolean,
     onApply: () -> Unit,
     onRecheck: () -> Unit,
@@ -1109,18 +1405,27 @@ private fun SettingsScreen(
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(start = 16.dp, end = 16.dp, top = 8.dp + topPadding, bottom = 168.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         SectionLabel("运行状态")
         Card(cornerRadius = 24.dp, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(vertical = 4.dp)) {
+                if (needsReboot) {
+                    Text(
+                        text = "模块已更新：请完整重启手机后，名称、应用信息与桌面图标的更改才会生效。",
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = Color(0xFFB26A00),
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                    )
+                }
                 BasicComponent(
                     title = "系统框架 Hook",
-                    summary = if (hookActive) "已就绪；保存名称后重启桌面即可生效"
+                    summary = if (needsReboot) "模块刚更新；完整重启手机后新 Hook 才会生效"
+                    else if (hookActive) "已就绪；保存名称后重启桌面即可生效"
                     else "未检测到；请确认作用域含「系统框架」并重启手机",
-                    startAction = { StatusDot(if (hookActive) Color(0xFF34C77B) else Color(0xFFF0A33A)) },
+                    startAction = { StatusDot(if (hookActive && !needsReboot) Color(0xFF34C77B) else Color(0xFFF0A33A)) },
                 )
                 BasicComponent(
                     title = "Root 权限",
@@ -1174,6 +1479,77 @@ private fun SettingsScreen(
             }
         }
 
+        if (SHOW_BADGE_HIDE_UI && hasCloneApps) {
+            SectionLabel("双开应用")
+            Card(cornerRadius = 24.dp, modifier = Modifier.fillMaxWidth()) {
+                Column {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { if (!busy) onHideDualBadgeChange(!hideDualBadge) }
+                            .padding(horizontal = 20.dp, vertical = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = "隐藏双开应用角标",
+                                style = MiuixTheme.textStyles.body1,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MiuixTheme.colorScheme.onSurface,
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = "开启后，桌面所有双开应用的黄色分身角标都会隐藏，不影响主应用。切换后会自动重启桌面。",
+                                style = MiuixTheme.textStyles.footnote2,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                lineHeight = 19.sp,
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Switch(
+                            checked = hideDualBadge,
+                            onCheckedChange = { if (!busy) onHideDualBadgeChange(it) },
+                        )
+                    }
+                    Text(
+                        text = "需要 LSPosed 启用模块并完整重启手机；固定作用域已包含系统桌面。",
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 14.dp),
+                    )
+                }
+            }
+        }
+
+        SectionLabel("界面")
+        Card(cornerRadius = 24.dp, modifier = Modifier.fillMaxWidth()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { onPredictiveBackChange(!predictiveBack) }
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "预测性返回动画",
+                        style = MiuixTheme.textStyles.body1,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MiuixTheme.colorScheme.onSurface,
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = "从编辑页返回时跟随返回手势滑动；关闭后使用普通返回动画。",
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        lineHeight = 19.sp,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Switch(checked = predictiveBack, onCheckedChange = onPredictiveBackChange)
+            }
+        }
+
         Text(
             text = "HyperIconName · HyperOS 4 / Android 17",
             style = MiuixTheme.textStyles.footnote2,
@@ -1189,7 +1565,7 @@ private fun SettingsScreen(
 // ---------------------------------------------------------------- 关于页
 
 @Composable
-private fun AboutScreen(topPadding: Dp) {
+private fun AboutScreen(topPadding: Dp, scrollState: ScrollState) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val uriHandler = LocalUriHandler.current
@@ -1197,7 +1573,7 @@ private fun AboutScreen(topPadding: Dp) {
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(start = 16.dp, end = 16.dp, top = 8.dp + topPadding, bottom = 168.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -1224,7 +1600,7 @@ private fun AboutScreen(topPadding: Dp) {
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "v2.0.10 · 应用名称与图标定制 · LSPosed 模块",
+                    text = "v2.0.18 · 应用名称与图标定制 · LSPosed 模块",
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     lineHeight = 18.sp,
@@ -1235,7 +1611,7 @@ private fun AboutScreen(topPadding: Dp) {
         SectionLabel("模块")
         Card(cornerRadius = 24.dp, modifier = Modifier.fillMaxWidth()) {
             Column {
-                AboutValueRow("版本", "2.0.10")
+                AboutValueRow("版本", "2.0.18")
                 ThinDivider()
                 AboutValueRow("开发者", "l77333")
             }
@@ -1270,7 +1646,7 @@ private fun AboutScreen(topPadding: Dp) {
                 InfoBullet(3, "通知、设置、手机管家等处的名称与图标，需要在 LSPosed 中为对应应用勾选作用域。")
                 InfoBullet(4, "换主题或主题被系统重置后，模块会自动补写图标；10 分钟内最多自动重试 3 次。")
                 InfoBullet(5, "恢复原图标：进入应用 → 点「恢复原图标」→「保存并应用」。桌面图标会从原始主题包重新生成。")
-                InfoBullet(6, "应用分身可以改名称；主题图标包按包名索引，分身暂不支持独立桌面图标。")
+                InfoBullet(6, "应用分身可单独改名称与图标；系统桌面和应用信息会优先显示分身自己的设置。")
             }
         }
 
@@ -1288,6 +1664,9 @@ private fun AboutScreen(topPadding: Dp) {
                 }
                 ThanksItem("Facet", "改名与主题图标方案参考 · https://github.com/giuiu9527/Facet") {
                     uriHandler.openUri("https://github.com/giuiu9527/Facet")
+                }
+                ThanksItem("hyperos-dual-badge-hider", "双开角标 native Hook 思路参考 · https://github.com/China-BlueFat/hyperos-dual-badge-hider") {
+                    uriHandler.openUri("https://github.com/China-BlueFat/hyperos-dual-badge-hider")
                 }
                 ThanksItem("Jetpack Compose / AndroidX", "https://developer.android.com/jetpack/androidx") {
                     uriHandler.openUri("https://developer.android.com/jetpack/androidx")

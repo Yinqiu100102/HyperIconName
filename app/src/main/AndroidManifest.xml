@@ -6,7 +6,7 @@
 
     <application
         android:allowBackup="false"
-        android:enableOnBackInvokedCallback="false"
+        android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher"
@@ -32,6 +32,15 @@
             android:exported="false">
             <intent-filter>
                 <action android:name="com.miro.iconname.THEME_ICONS_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- SystemUI Hook 捕获「点击状态栏」后通知 App 滚动回顶 -->
+        <receiver
+            android:name=".ScrollTopReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.miro.iconname.SCROLL_TOP" />
             </intent-filter>
         </receiver>
     </application>

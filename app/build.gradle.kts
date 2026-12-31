@@ -3,6 +3,17 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// 把 libxposed API 102 编译桩作为 R8 的 library classpath 提供（不打包进 APK）。
+// 否则 R8 看不到 XposedInterface$Hooker 接口，会把 Hooker lambda 合并成没有
+// intercept 方法的空类——hook 安装成功但回调不触发。
+val xposedStubR8Rules = layout.buildDirectory.file("xposed-stub-library.pro")
+run {
+    val f = xposedStubR8Rules.get().asFile
+    f.parentFile.mkdirs()
+    val jar = rootProject.file("tools/xposed-stub-102.jar").absolutePath.replace('\\', '/')
+    f.writeText("-libraryjars $jar\n")
+}
+
 android {
     namespace = "com.miro.iconname"
     compileSdkVersion("android-37.2")
@@ -12,8 +23,8 @@ android {
         applicationId = "com.miro.iconname"
         minSdk = 31
         targetSdk = 37
-        versionCode = 12
-        versionName = "2.0.10"
+        versionCode = 20
+        versionName = "2.0.18"
     }
 
     signingConfigs {
@@ -38,6 +49,7 @@ android {
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
+                xposedStubR8Rules.get().asFile,
             )
             signingConfig = signingConfigs.getByName("release")
         }
