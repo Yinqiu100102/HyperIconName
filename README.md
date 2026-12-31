@@ -8,7 +8,7 @@
 >
 > 本仓库托管 v2.0.18 源码，未附带源代码压缩包和签名密钥；APK 请在 [Releases](https://github.com/Yinqiu100102/HyperIconName/releases/tag/v2.0.18) 下载。
 
-> **v2.0.18**：按要求暂时隐藏「隐藏双开应用角标」功能（入口与后台角标 Hook 均关闭，代码保留）；保留底栏渐隐/渐显、恢复默认留在编辑页、移除显示系统应用开关与桌面 Hook 早安装。
+> **v2.0.18**：按要求暂时隐藏「隐藏双开应用角标」功能（设置入口与 Java 控制层关闭，相关代码与 native 库保留）；APK 仍包含 native 入口，默认不会启用角标替换。保留底栏渐隐/渐显、恢复默认留在编辑页、移除显示系统应用开关与桌面 Hook 早安装。
 >
 > **v2.0.17**：移除「显示系统应用」开关；底栏渐隐/渐显；恢复默认留在编辑页并显示「恢复完成」；桌面 Hook 提前到模块加载阶段安装，继续修分身名称/图标。
 >
@@ -41,10 +41,11 @@
 
 ## v2.0.18：暂时隐藏「隐藏双开应用角标」功能
 
-- 按要求把双开角标隐藏功能整体关掉：
+- 按要求暂时关闭双开角标隐藏功能：
   - 设置页的「双开应用」开关和分身编辑页的「隐藏双开应用角标（全局）」开关都不再显示；
-  - 后台角标 Hook（native 素材替换与 Java 徽章 Hook）也关闭，不再加载 `libbadgenative.so`；
+  - Java 层徽章 Hook 控制关闭，不再向 native 库下发启用状态；
   - 相关代码保留在仓库中，后续修好再重新开启。
+- **上传核验**：本版 APK 仍包含 `META-INF/xposed/native_init.list` 和 `libbadgenative.so`，LSPosed 可能仍会自动加载 native 入口并安装 `AAssetManager` Hook；由于 Java 控制层关闭且 native 开关默认为 0，默认不会替换角标素材。详见 [v2.0.18 Release](https://github.com/Yinqiu100102/HyperIconName/releases/tag/v2.0.18) 的上传核验备注。
 - 其余 v2.0.17 的改动保留：移除「显示系统应用」开关、底栏 220ms 渐隐/渐显、恢复默认留在编辑页并显示「恢复完成」、桌面 Hook 在模块加载/包加载阶段提前安装（继续修分身名称/图标）。
 - 覆盖安装 v2.0.18 后仍建议**完整重启手机一次**，确保桌面进程使用新模块。
 
@@ -197,7 +198,7 @@
 3. **LSPosed → 模块 → HyperIconName**：
    - 开启模块；
    - 作用域由模块固定声明（`staticScope=true`）：**系统框架**（`system`）、**系统界面**（`com.android.systemui`）、**设置**（`com.android.settings`）、**手机管家**（`com.miui.securitycenter`）、**通知管理**（`com.miui.notification`）、**系统桌面**（`com.miui.home`）。
-   - 如果 LSPosed 仍显示作用域勾选，请确认以上都勾选，尤其是系统桌面；v2.0.16 起桌面进程里的框架 Hook 需要它（v2.0.18 起角标 Hook 暂时关闭）。
+   - 如果 LSPosed 仍显示作用域勾选，请确认以上都勾选，尤其是系统桌面；v2.0.16 起桌面进程里的框架 Hook 需要它（v2.0.18 起角标隐藏入口与 Java 控制层暂时关闭，native 入口仍在包内）。
    - HyperOS 4 桌面本身没有 `classes.dex`，但它通过 Rust/JNI 调用 `LauncherActivityInfo.getLabel/getIcon` 等框架 API；模块是在桌面进程里 Hook 这些框架方法，而不是 Hook 桌面自己的 Java 类。
    - 新版入口是 `libxposed API 102`，模块详情里应显示 modern / API 102，而不再是 legacy。若仍显示旧标记，重启一次手机。
 
@@ -215,7 +216,7 @@
 - **改名**：`system_server` 里改写 `LauncherAppsService$LauncherAppsImpl` / `IPackageManagerBase` 返回给桌面的副本（`nonLocalizedLabel`，并按记录用户对齐 UID）；同时在系统桌面进程 Hook `LauncherActivityInfo.getLabel` 和 `PackageManager.getApplicationLabel`，按用户读取名称。
 - **桌面图标**：主用户图标由 App 写入 `/data/system/theme/icons`（HyperOS 4 原生桌面的主题图标层），按当前主题轮廓裁切；分身图标由桌面/框架进程的 `LauncherActivityInfo.getIcon` 等 Hook 按用户读取，不再写进主应用的主题包条目。
 - **分身名称/图标**：`LauncherActivityInfoInternal` 记录用户 999 时，服务端副本、客户端 `LauncherActivityInfo.getLabel/getIcon` 和图标 Hook 全部按 `包名@999` 读取；主应用与分身可分别设置。
-- **隐藏双开角标**：设置页和分身编辑页都有全局开关（仅设备有分身时显示、默认关闭）；桌面进程里 native `AAssetManager` 替换 xspace 角标素材，同时 Java `getBadgedIcon/getUserBadgedIcon` 也在开关打开时去掉分身角标。作用域固定包含系统桌面。
+- **隐藏双开角标（v2.0.18 暂时关闭）**：v2.0.15/v2.0.16 提供的全局开关（仅设备有分身时显示、默认关闭）；原实现通过桌面进程 native `AAssetManager` 替换 xspace 角标素材，同时 Java `getBadgedIcon/getUserBadgedIcon` 在开关打开时去掉分身角标。v2.0.18 已隐藏设置入口并关闭 Java 控制层，相关代码保留。
 - **系统内名称/图标**：通用 `PackageManager` / `PackageItemInfo` / `LauncherActivityInfo` 与 SystemUI `ExpandedNotification`、`AppIconsManager` Hook。
 - **图标形状**：桌面图标始终按主题形状；「套用主题形状」开关控制通知/设置等处的图标。
 - **恢复**：每个应用可点「恢复原图标」；模块另存了一份未写入前的原始主题底包，重置时不会残留旧的自定义 PNG。
@@ -230,10 +231,10 @@
 - **改名/图标在 v2.0.1（未开 R8）上通过 ADB 实测生效**：`hook.log` 有 `LauncherActivityInfo rename` / `PM.*` 命中记录。v2.0.6 起开启 R8 后 Hooker 回调被优化坏（v2.0.11 已修复：Hooker 实现类均有真正的 `intercept` 方法，`xposed-stub` 未打进 APK）。v2.0.13 的预测性返回动画已由用户确认；**v2.0.16/v2.0.17 的桌面重启、取消返回、底栏渐隐渐显、恢复默认、分身名称/图标、桌面框架 Hook 早安装与角标双路径均尚未真机复测**（本轮手机只用于传数据，没有连接/操作手机）。请装上后先完整重启一次再验证。
 - **自动补写已在 v2.0.1 接入 `FileObserver`**；`hook.log` 里已看到 `theme icons changed, asked app to rewrite`，但完整“换主题 → 自动补回”仍未做一轮实测，如果没回来先手动点一次「写入图标并重启桌面」。
 - **分身应用**：v2.0.16 起名称与图标按分身用户分别处理（服务端记录用户 + 桌面/框架进程 `getLabel/getIcon` Hook）；v2.0.17 又把桌面框架 Hook 提前到 `onModuleLoaded`/`onPackageLoaded` 安装，并增加 `getActivityInfo/getApplicationInfo` 的 UID 对齐兜底。主题图标包仍只保存主用户（用户 0）的图标。此前版本桌面显示主应用名称/图标的问题仍在尝试修复，尚未真机验证。
-- **双开角标隐藏是全局的**：无法按应用区分。桌面进程里做了两条路径：native `AAssetManager` 替换公共 `ic_corp_icon_xspace*.png` 素材，以及 Java `getBadgedIcon/getUserBadgedIcon` 在开关打开时去掉克隆用户角标。开启后所有双开角标的黄色标记都会消失；关闭后恢复。开关在设置页和分身编辑页，切换后自动重启桌面；更新模块后需完整重启手机。作用域已固定包含系统桌面。
+- **双开角标隐藏（v2.0.18 暂时关闭）**：原功能是全局的，无法按应用区分；原设计包含 native `AAssetManager` 替换公共 `ic_corp_icon_xspace*.png` 素材，以及 Java `getBadgedIcon/getUserBadgedIcon` 去掉克隆用户角标两条路径。v2.0.18 已隐藏设置页与分身编辑页入口并关闭 Java 控制层；相关代码及 native 库仍保留，后续修复后再开放。当前 APK 的 `native_init.list` 仍可能被 LSPosed 自动加载，但默认不启用角标素材替换。
 - **主题图标包本身不区分用户**：主用户图标写主题包，分身图标走按用户 Hook；图标必须是方形图片，建议满版。
 - **不要同时用 Facet / HyperIconChanger / HyperChanger 改同一个应用**，避免两套图标写入互相覆盖。
-- 系统桌面没有自己的 `classes.dex`，但 v2.0.16 起模块会在桌面进程 Hook 框架类（`LauncherActivityInfo`、`PackageManager`），v2.0.17 起在模块加载/包加载/包就绪三个阶段都尝试安装（v2.0.18 起 native 角标库暂不加载）；因此系统桌面作用域现在是必需的。也不要用 FabricatedOverlay / RRO 改 HyperOS 4 桌面图标。
+- 系统桌面没有自己的 `classes.dex`，但 v2.0.16 起模块会在桌面进程 Hook 框架类（`LauncherActivityInfo`、`PackageManager`），v2.0.17 起在模块加载/包加载/包就绪三个阶段都尝试安装；v2.0.18 起角标隐藏功能关闭，但 APK 仍打包 `native_init.list` / `libbadgenative.so`，LSPosed 可能自动加载 native 入口。系统桌面作用域现在是必需的。也不要用 FabricatedOverlay / RRO 改 HyperOS 4 桌面图标。
 - 不修改 APK、不写 `/system`、不刷 KSU 模块；停用 LSPosed 模块并重启可恢复。若图标被写坏，把主题切回默认再切回，或进入编辑页「恢复原图标 → 保存并应用」。
 - `WRITE_SECURE_SETTINGS` 由 App 通过 Root 自动 `pm grant`；如果根授权弹窗没点允许，状态会显示 Root 未授权，保存也会失败，请重新打开应用授权。
 
