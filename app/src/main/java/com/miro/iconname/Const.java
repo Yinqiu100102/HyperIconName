@@ -9,6 +9,8 @@ public final class Const {
     public static final String ICON = "i_";
     /** 通知/设置等系统内图标是否套用主题形状：s_<包名>，默认 true */
     public static final String SHAPE = "s_";
+    /** 仅当前分身应用是否隐藏角标：b_<包名>@<用户> */
+    public static final String BADGE = "b_";
 
     private Const() {}
 }

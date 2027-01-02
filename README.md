@@ -6,9 +6,35 @@
 
 > **作者与仓库**：项目作者 / 开发者仍为酷安 **@l77333**；本仓库由 GitHub [@Yinqiu100102](https://github.com/Yinqiu100102) 整理上传，用于源码托管。
 >
-> 本仓库托管 v2.0.18 源码，未附带源代码压缩包和签名密钥；APK 请在 [Releases](https://github.com/Yinqiu100102/HyperIconName/releases/tag/v2.0.18) 下载。
+> **当前发布：V2.1.0 Beta**（`versionName 2.1.0-beta`，`versionCode 31`）。这是测试版、非稳定版，请先备份再安装；APK 与校验信息见 [v2.1.0-beta Release](https://github.com/Yinqiu100102/HyperIconName/releases/tag/v2.1.0-beta)。上一稳定版为 [v2.0.18](https://github.com/Yinqiu100102/HyperIconName/releases/tag/v2.0.18)。
+>
+> **Beta 安装要点**：需要 HyperOS 4、Root 与 LSPosed（libxposed API 102）；固定作用域包含 `system`、`android`、`com.android.systemui`、`com.android.settings`、`com.miui.securitycenter`、`com.miui.notification`、`com.miui.home`。安装后打开一次 App 授权 Root，再完整重启手机。
+>
+> **仓库说明**：源码已直接托管在本仓库。上传的源码包不包含作者的 `dist/`（APK、源码压缩包、`CHANGELOG-V2.1.0-beta.md`、`SHA256SUMS.txt`）与 `research/`；当前 APK 由本仓库 Release 提供。更新日志从 v2.0.24 起的更早记录为历史资料，与 V2.1.0 Beta 冲突之处以本页顶部 Beta 说明和 [Release 说明](https://github.com/Yinqiu100102/HyperIconName/releases/tag/v2.1.0-beta) 为准。
 
-> **v2.0.18**：按要求暂时隐藏「隐藏双开应用角标」功能（设置入口与 Java 控制层关闭，相关代码与 native 库保留）；APK 仍包含 native 入口，默认不会启用角标替换。保留底栏渐隐/渐显、恢复默认留在编辑页、移除显示系统应用开关与桌面 Hook 早安装。
+> **V2.1.0 Beta 版（2027-01-02）**：⚠️ 测试版（Beta），非稳定版；请先备份、谨慎安装。完整更新日志与测试提醒见 [v2.1.0-beta Release](https://github.com/Yinqiu100102/HyperIconName/releases/tag/v2.1.0-beta)。
+>
+> **V2.1.0 Beta 版更新**：真机确认修复桌面按分身应用独立隐藏角标、应用信息页分身图标与角标。桌面端改为「每个分身一个代理包 + 代理主题图标烘焙角标」：所有可启动分身都由 `libtitlenative.so` 把 `icon_package` 指向已安装的无入口占位包，`ThemeIcons` 用分身自己的自定义图或该分身用户下的应用图标生成主题图标，并在图标上按「全局开关 / 该分身 badgeHidden」决定是否烘焙 `ic_corp_icon_xspace.png` 角标；桌面原生 xspace 角标素材整体隐藏，因此不会再出现“只隐藏一个分身却影响其他分身”，启动 intent 与用户仍保持 999。安全服务（`com.miui.securitycenter`）已能稳定加载模块并作用于应用信息与侧边栏：`w0.c~k`（ImageView 加载）、`w0.r`（侧边栏预加载位图）、`w0.s`（拖拽/顶部 Activity 同步位图）都按 `pkg_icon_xspace://` 返回模块的分身图标，并按全局/按分身开关决定补上或去掉角标；`scope.list` 固定包含 `android`、安全服务、桌面等。按用户要求移除了“短时间内反复写入就暂停写入”的自动节流：反复开关角标隐藏时每次都重写主题图标并重启桌面，绝不自动暂停。同步优化：按钮改为「写入图标并重启作用域」、首页搜索框改为渐变胶囊样式、关于页显示「V2.1.0 Beta 版」、设置页开关标注「隐藏双开应用角标（Beta 版）」。版本号 `versionCode 31 / versionName 2.1.0-beta`（显示为 V2.1.0 Beta 版）。最终 V2.1.0 Beta 版包只做了静态校验，侧边栏 `w0.r/w0.s` 与移除节流尚未在最终包上真机复测。
+>
+> **v2.0.26**：合并回收包：删除 user=0 实验代码与测试标记；补齐最近任务卡片标题/图标、桌面分身代理图标、应用信息 `w0` 图标 URL 钩子、安全服务/侧边栏客户端日志。
+>
+> **v2.0.25**：最近任务卡片按分身显示自定义标题与 128px 图标（system_server `getRecentTasks` → `TaskDescription`），真机验证 `source=TASK_DESCRIPTION`。
+>
+> **以下 v2.0.24 及更早内容为历史记录，其中“已知限制/未实现”等描述已被 V2.1.0 Beta 版取代。**
+>
+> **v2.0.24（本地候选，未做真机验证）**：针对用户反馈的三个遗留问题做未经验证的适配：system_server 的 `ActivityTaskManagerService.getRecentTasks` 为克隆任务填写 `TaskDescription.label` 与 128px 图标（后台任务卡片标题/图标）；桌面 `libtitlenative.so` 通过 `iconname-clone-icons.tsv` 把有独立图标的分身的 `icon_package` 指向合成包名 `包名@用户`，`ThemeIcons` 同步把分身图写入主题图标包；另 hook `ThemeManagerStub.getDrawable` 尝试修复应用信息图标。桌面按分身隐藏角标仍未实现（仅保留测试开关）。**手机未连接，以上修复均未在真机验证，不要当作已修复发布。**
+>
+> **v2.0.23（本地候选，未做最终真机验证）**：修复桌面标题 native 库在模块更新/桌面进程重载时直接读取失效内存映射导致的桌面进程崩溃；删除编辑页顶部重复的“保存并应用/仅保存”按钮；删除设置页“重新检测状态”按钮；全局“隐藏双开应用角标”只保留在设置页，分身编辑页改为按分身的“隐藏此分身角标”设置。已知限制：HyperOS 4 桌面按包名加载主题图标，分身自定义图标、后台任务卡片标题/图标仍显示主应用；桌面按应用隐藏角标尚未适配（全局开关有效）。手机未连接，本候选包未做最终真机验证。
+>
+> **v2.0.22（内部测试包，未发布）**：修复「隐藏双开角标」开关无效（`/data/user_de` 挂载命名空间问题，改用 `su -M` 全局写入并回读校验）；修复桌面原有分身快捷方式被写回主应用名称（新增 `libtitlenative.so`：运行时扫描桌面 AArch64 指令特征，为 Dart 标签解析、item serializer 与 Activity label bridge 打补丁）；移除无效的自定义快捷方式「添加到桌面」入口并清理旧动态快捷方式；移除列表/编辑页的「分身 999」「分身用户 999」字样。在 Redmi K80 Pro / HyperOS 4 / Android 17 实测：主应用 777、分身 888，重启后保持，分身角标隐藏。后续因发现 native 扫描崩溃和界面调整，未发布到 dist。
+>
+> **v2.0.21**：真机日志确认桌面启动时会把分身快捷方式标题/图标写回主应用、且桌面进程未加载模块 Java 部分；改为由模块 App 发布「自定义分身快捷方式」（显示分身名称与图标，点击经透明入口 + Root 直接启动分身）。保存并应用/恢复默认后同时重启系统桌面、智能助理与安全服务，刷新侧边栏图标。**（v2.0.22 已移除自定义快捷方式方案，此节仅作历史记录。）**
+>
+> **v2.0.20**：恢复并重做「隐藏双开应用角标」开关（桌面数据目录标记 + native 素材 Hook）；桌面刷新改为真正的 LauncherApps 包变更回调（主用户 + 分身 999）；桌面进程新增独立日志。**真机验证表明该回调仍改变不了桌面自己快捷方式的标题同步，分身快捷方式改由 v2.0.21 解决。**
+>
+> **v2.0.19**：继续优化分身：配置变化后通知系统桌面刷新受影响应用，列表增加「分身 999」标签/副标题/搜索/排序，编辑页顶栏显示分身用户；角标隐藏继续关闭。
+>
+> **v2.0.18**：按要求暂时隐藏「隐藏双开应用角标」功能（入口与后台角标 Hook 均关闭，代码保留）；保留底栏渐隐/渐显、恢复默认留在编辑页、移除显示系统应用开关与桌面 Hook 早安装。
 >
 > **v2.0.17**：移除「显示系统应用」开关；底栏渐隐/渐显；恢复默认留在编辑页并显示「恢复完成」；桌面 Hook 提前到模块加载阶段安装，继续修分身名称/图标。
 >
@@ -34,18 +60,197 @@
 
 ## 文件
 
-- **APK**：[下载 v2.0.18](https://github.com/Yinqiu100102/HyperIconName/releases/tag/v2.0.18)（`HyperIconName-v2.0.18.apk`，作为 GitHub Release 附件发布，不提交进 Git 仓库）
+- **APK**：[下载 V2.1.0 Beta](https://github.com/Yinqiu100102/HyperIconName/releases/tag/v2.1.0-beta)（`HyperIconName-v2.1.0-beta.apk`，作为 GitHub Pre-release 附件发布，不提交进 Git 仓库；校验和见 Release 说明）
 - **源码**：`app/`（Miuix UI + ModernHook + ThemeIcons）、`xposed-stub/`（API 102 编译桩）
+- **native 库**：`app/src/main/cpp/badge_native.c`（角标素材隐藏）、`app/src/main/cpp/titles_native.cpp` + `titles_patterns.h`（桌面分身标题/图标补丁）
 - **图标预览**：`docs/icon.png`
-- **源码包**：`dist/HyperIconName-v2.0.18-source.zip`（本仓库未附带，源码已直接托管在本仓库）
+- **源码包**：`dist/HyperIconName-V2.1.0-source.zip`（本仓库未附带，源码已直接托管在本仓库）
+- **更新日志（Beta 版）**：[v2.1.0-beta Release 说明](https://github.com/Yinqiu100102/HyperIconName/releases/tag/v2.1.0-beta)
 
+## v2.0.24：后台任务卡片标题/图标、桌面分身图标、应用信息图标的未验证适配（本地候选）
+
+> **状态**：本地构建与静态校验全部通过；**手机未连接（`adb devices` 为空），本候选包没有安装到手机，也没有做任何真机验证**。下面标记“待验证”的修复是依据已有真机日志、设备 framework/launcher 反汇编和参考实现做出的改动，效果必须等真机确认，不能当作已修复结论。版本号 `versionCode 26 / versionName 2.0.24`。
+
+### 1. 后台任务（最近任务）卡片标题/图标（待真机验证）
+
+- 已有真机证据：桌面 `RecentsTaskLoader` 在 `taskDescription.label` 非空时记录 `source=TASK_DESCRIPTION`；`TaskDescription` 带内存图标时记录 `decodeTaskDescriptionIcon invoked, size=...`。v2.0.23 中克隆任务（`userId=999`）的 `taskDescription` 没有 label/icon，桌面只能回退到按包名的主应用信息，于是两张微信卡片都显示 777/主应用图标。
+- 新增：`ModernHook` 在 system_server hook `ActivityTaskManagerService.getRecentTasks(III)`；返回 `ParceledListSlice` 后遍历 `RecentTaskInfo`（`TaskInfo.userId` 为 991..999），按 `key(pkg,user)` 读取自定义名称与图标，写入 `taskDescription` 的 label 与 `Icon.createWithBitmap` 内存图标。只改返回对象，不改任务本身、不改包身份、不改启动路径。
+- 图标在 system_server 内从上架的自定义位图裁切/缩放为 128×128（避免多分身时 Binder 事务过大），不使用 MIUI `IconCustomizer`。
+- 真机验证点：打开最近任务，两张微信卡片应分别显示 777/888 与各自图标；桌面日志应出现 `source=TASK_DESCRIPTION title=888` 和 `decodeTaskDescriptionIcon invoked`；`/data/system/iconname/hook.log` 应出现 `recents task user=999 pkg=com.tencent.mm label=888 icon=true`。如果桌面仍回退 `RES_ACTIVITY_LABEL`，说明 recents 还有按包名覆盖的路径，需要继续查 Rust `task_description.rs`。
+
+### 2. 桌面分身自定义图标（待真机验证）
+
+- 已确认：桌面图标缓存 key 是 `<icon_package>_<component_class>_<user>_icon`（日志可见 `com.tencent.mm_com.tencent.mm.ui.LauncherUI_999_icon`），桌面是分用户的；图标被主应用主题图覆盖发生在“按包名取主题图标”的层。对 `libapp_launcher.so` ItemInfo 调试格式代码的逆向确认：DTO `0x60` 是 `icon_package`（`0x30` 是 title，`0x200/0x204` 是 `user_handle`）。
+- 新增：App 发布 `iconname-clone-icons.tsv`（每行 `包名<TAB>用户`，仅包含有独立自定义图标的分身）；`libtitlenative.so` 在 item serializer 中对表内克隆项把 `icon_package` 槽替换为 `包名@用户`（不释放旧字符串）；`ThemeIcons` 不再跳过分身 key，把分身自定义图写入 `/data/system/theme/icons` 的 `res/drawable-xxhdpi/包名@用户.png`。
+- 升级路径：主题包 stamp 增加 `v2:` 前缀；v2.0.24 首次打开 App 时先发布 icon TSV，再触发一次主题包重写（会重启桌面），保证旧用户已有的两张自定义图都能补进新包。之后仍按 stamp 跳过。
+- 安全/回滚：若主题包写入失败，`applyIconsAndRestart` 会写空 icon TSV 收回 `icon_package` 映射。真机若发现桌面图标缺失或点击异常，可删除 `/data/user_de/0/com.miui.home/files/iconname-clone-icons.tsv` 并重启桌面，恢复 v2.0.23 的按包名行为（主题包里的 `@用户` 条目不再被引用）。
+- 真机验证点：桌面 888 应显示分身自己的图、主应用 777 不变；桌面日志 `IconCacheV2 ... com.tencent.mm@999_com.tencent.mm.ui.LauncherUI_999_icon`、`IconDrawableWidget initState pkg=com.tencent.mm@999`；`iconname_titles_native.log` 出现 `item icon_package user=999 pkg=com.tencent.mm icon_pkg=com.tencent.mm@999`；点击分身 888 仍应进入 user 999 的分身实例（`dumpsys activity recents` 新任务 `userId=999`），不能落到主微信。若主题图标解析要求已安装包列表，合成包名可能取不到图，需要改用 native 图标 Hook。
+
+### 3. 应用信息页分身图标（待真机验证）
+
+- `ApplicationPackageManager.loadUnbadgedItemIcon` 会先调用 `ThemeManagerStub.getDrawable(pm, packageName, itemName, iconRes, appInfo)` 按包名套主题图标，返回非空就不再走 `PackageItemInfo` 图标；这会让分身 appInfo 复用主应用的 `com.tencent.mm.png`。
+- 真机 `activities_titles.txt` 显示分身「应用信息」页是 `com.miui.securitycenter/com.miui.appmanager.ApplicationsDetailsActivity`（不是 AOSP Settings 的 `InstalledAppDetails`）。模块作用域包含 `com.miui.securitycenter`，所以新增的客户端 Hook 有机会在安全服务进程生效；若仍不生效，需要抓安全服务进程的 `hook.log`/`logcat` 判断它实际走的是 `LauncherActivityInfo`、`PackageItemInfo`、`ThemeManagerStub` 还是别的图标 API。
+- 新增：`ModernHook` 在客户端进程 hook `ThemeManagerStub.getDrawable`；仅当第 5 个参数 `appInfo.uid/100000` 是克隆用户且该 `包名@用户` 自己保存了图标时，直接返回分身自定义图；否则走原实现。`LauncherActivityInfo.getBadgedIcon`、`LauncherActivityInfo.getIcon` 等原有按用户 Hook 保留。
+- 真机验证点：从桌面长按分身 888 → 应用信息，头像/图标应为分身自己的图；`hook.log` 出现 `ThemeManagerStub.getDrawable com.tencent.mm@999`。如果仍显示主应用图，需要在真机抓 Settings/安全服务实际调用的图标 API（可能 appInfo 不是克隆用户或走了另一条主题路径）。
+
+### 4. 桌面按分身隐藏角标（仍未实现）
+
+- 编辑页「隐藏此分身角标」仍只对加载模块 Java 的界面（`LauncherActivityInfo.getBadgedIcon` 等）生效；桌面 native 角标素材是全局的 `AAssetManager` 替换，目前仍只受设置页全局开关控制。
+- `titles_native.cpp` 重新保留了**仅测试用**的 `iconname-test-user-zero` 开关（文件存在时把 `com.tencent.mm` user 999 的 DTO `user_handle` 清零，用于验证是否能让桌面去掉角标、以及是否破坏分身启动）。正常使用不会触发；它不是正式功能，验证结果出来前不要把正式包建立在它上面。测试后必须删除该文件。
+
+### 5. 构建与静态校验
+
+- 构建：`:app:assembleRelease` BUILD SUCCESSFUL（`tools/gradle-build63.log`，6m41s）。
+- APK：`dist/HyperIconName-v2.0.24.apk`（5,439,058 字节，SHA256 `94796e91f0fee867d6bb85971917f985e48e31361872f8bd8fac9d344f0e391d`）。
+- 静态校验：`research/verify_v2024.py` 全部通过（versionCode 26 / 2.0.24；21 个原有 Hooker + recents + ThemeManagerStub = 23 个 Hooker；`libtitlenative.so` 712,008 字节、LOAD 16KB 对齐；`libbadgenative.so` 13,488 字节；v2 签名；`zipalign -c -P 16 -v 4`）。输出见 `research/v2024/verify_v2024_output.txt`。
+- 未做真机验证的项目：以上全部。手机连接后请先覆盖安装 `dist/HyperIconName-v2.0.24.apk`，完整重启一次，打开一次 App，再按 `HANDOFF.md` 的验证清单逐项检查。
+
+## v2.0.23：修复桌面标题库扫描崩溃；整理角标开关与编辑页（本地候选，未做最终真机验证）
+
+> **状态**：代码和本地构建已完成，静态校验通过；用户选择暂不连接手机，因此 v2.0.23 包尚未在手机上做最终安装验证。下面的真机结论来自 v2.0.22 内部测试包和 19:15 的修复构建（与 v2.0.23 使用同一套安全读取实现）。
+
+### 1. 修复桌面进程在 native 扫描时崩溃
+
+- 真机 tombstone（2027-01-01 18:58:10，桌面进程 5980）显示 `SIGSEGV (SEGV_MAPERR) fault addr 0x7bd60db000`，调用栈 `libtitlenative.so scan_layout+508`。对应指令是读取候选映射起始地址的 ELF 魔数（`ldr w8,[x19]`，地址 `0x...b000` 为页边界）。
+- 根因：模块安装后桌面进程重载时，`/proc/self/maps` 中的 APK/库映射会变化；扫描线程直接解引用映射起始地址，映射被移除时整个桌面进程崩溃。旧版还把“发现多个 launcher 库映射”直接当致命错误。
+- 修复：候选 ELF 魔数和运行时指令校验改用 `process_vm_readv`（失败返回错误而不是崩溃）；映射被替换、读取失败或出现多个候选时不再继续解引用，而是跳过并重试，最多约 20 秒，只在一个稳定映射上安装补丁。ABI/特征不匹配仍安全拒绝（`scan refused: ...`），不会乱打补丁。
+- 验证：修复构建（含相同安全读取逻辑）安装后重启桌面，19:15 新进程 6202 成功记录 `clone labels resolve through LauncherApps with actual users`、`runtime titles installed`，随后进程保持存活，无新 tombstone。最终 v2.0.23 包未在手机上安装验证。
+
+### 2. 界面调整
+
+- 删除分身编辑页顶部重复的「保存并应用 / 仅保存」按钮，只保留底部「保存并应用」「仅保存配置」和输入法「完成」保存。
+- 删除设置页「应用更改」卡片里的「重新检测状态」按钮（顶栏刷新图标仍保留）。
+- 全局「隐藏双开应用角标」只放在设置页「双开应用」；分身编辑页不再出现全局开关，改为按分身的「隐藏此分身角标」。
+- 按分身的隐藏开关保存在 App 的 `b_<包名>@<用户>` 偏好中，并随配置发布为 `Settings.Global/iconname_config` 的 `badgeHidden` 数组；「恢复默认」会同时清除该分身的隐藏设置。Java `LauncherActivityInfo.getBadgedIcon` 会按该数组对分身去掉角标。
+- **限制**：HyperOS 4 桌面角标由 native `AAssetManager` 拦截公共 xspace 素材实现，目前只能全局隐藏（设置页开关）；编辑页的按分身开关尚不能在桌面生效（桌面按应用隐藏待后续 native 适配）。当前 App 界面文案已标注这一点。
+
+### 3. 已知限制（来自真机反馈，本轮未修复）
+
+- **桌面/应用信息/后台任务的分身图标仍显示主应用图标**：真机截图确认桌面分身 888 的图标与主应用 777 使用同一张主应用自定义图标；应用信息与后台任务同理。HyperOS 4 桌面进程 `com.miui.home` 不加载模块 Java 部分（没有 `iconname_hook.log`），且桌面按包名缓存/加载主题图标包；模块的 Java `getIcon` 等 Hook 无法在桌面进程生效。要按分身独立图标，需要桌面 native 图标补丁（类似 `libtitlenative.so`）。
+- **后台任务（最近任务）里分身卡片仍显示主应用标题和图标**：`dumpsys activity recents` 确认有 `userId=999` 的微信任务（#698）和 `userId=0` 的微信任务（#696），但桌面 recents 日志显示 `IconDrawableWidget ... pkg=com.tencent.mm cacheHit=true`，两张卡片都显示 777 和主应用图标；后台任务用的是按包名的主应用信息，尚未按任务用户区分。分身名称在桌面图标和应用信息内已生效（用户实测）。
+- **给桌面的 native 标题补丁仍然是特征匹配**：当前只适配 HyperOS 4 桌面 8.01.02.9262（`libapp_launcher.so` / `libapp.so`）的指令特征。桌面更新后若不匹配，会记录 `scan refused: ...` 并安全跳过，需要重新适配。当前匹配成功日志见 `iconname_titles_native.log`。
+
+本轮没有修改源码去硬套未经验证的桌面图标/后台任务 Hook，以免引入闪退或错误显示。
+
+## v2.0.22（内部测试包，未发布）：真机修复双开角标开关与分身标题；移除自定义快捷方式和「分身 999」
+
+真机验证环境：Redmi K80 Pro（miro），HyperOS 4 / Android 17，系统桌面 8.01.02.9262（versionCode 801029262），KernelSU + LSPosed。2027-01-01 多轮真机测试。v2.0.22 曾作为内部测试包安装验证；后续发现 native 扫描崩溃并追加界面调整，因此没有发布，最终候选见上方 v2.0.23。
+
+### 1. 隐藏双开角标开关无效（已修复）
+
+- **根因**：Android 17 的 App 挂载命名空间里 `/data/user_de` 是私有 tmpfs。App 用普通 `su` 写 `/data/user_de/0/com.miui.home/files/iconname_badge_hidden` 时写进了假目录；`cat` 读到的也是假目录里的 `1`，所以 App 误判成功。桌面进程看到的是全局 `/data/user_de`，读不到标记，native 日志一直是 `enabled=0 flag=0`，角标仍在。
+- **修复**：新增 `RootShell.execGlobal()`，使用 KernelSU 支持的 `su -M -c` 在全局挂载命名空间执行；`syncBadgeFlag` 改用它写/删标记，并通过 `/proc/1/root/data/user_de/...` 在全局视图回读校验（失败会重试兜底并写日志）。`exportReport` 也改用 `execGlobal`，排查报告新增 `-- sidebar services --` 等段。
+- **验证**：重启手机后标记文件真实存在（内容 `1`，owner `u0_a150`，22 字节），`iconname_badge_native.log` 出现 `enabled=0 flag=1`、`hide xspace asset`，桌面分身黄色角标消失。设置页/分身编辑页切换开关会同步写/删该标记。
+
+### 2. 桌面原有分身快捷方式被写回主应用名称（已修复）
+
+- **根因**：桌面 `warmUpDualAppIcon` 期间会调用 `getActivityInfo(com.tencent.mm/.ui.LauncherUI, flags=269221888, user=0)`，随后用**主用户**的标签覆盖分身快捷方式标题。主应用和分身的调用参数、调用者完全相同，系统框架层无法区分；按 uid 或参数在 `system_server` 改会把主应用也改错。直接改桌面数据库（标题/图标/`profileId` 等）也会在几毫秒内被桌面重写或删除重建，均已在真机验证无效并还原。
+- **修复（v2.0.22 最终方案）**：新增 native 库 `libtitlenative.so`，由 LSPosed `native_init` 加载进桌面进程；运行时读取桌面 `libapp_launcher.so` / `libapp.so` 的 AArch64 指令特征（不依赖固定地址），匹配成功才安装：
+  1. **Dart `_resolveActivityLabel` 补丁**（`libapp.so`）：让用户 991..999 的分身改走 `LauncherApps(实际用户)` 路径，不再走“主用户/owner 资源”路径；由系统 Hook 按真实用户返回分身自定义名称。这是根治点，`warmUpDualAppIcon` 不再把标题覆盖成主应用名；
+  2. **item serializer 补丁**（`libapp_launcher.so`）：把克隆用户 item 的 title/label 槽位替换为自定义名称；
+  3. **Activity label bridge**（`libapp_launcher.so`）：对克隆用户的 label 结果再按名称表替换。
+- **名称表**：App 每次发布配置（保存、启动同步、恢复默认）都会把分身自定义名称经 `su -M` 写到桌面真实 files 目录的 `/data/user_de/0/com.miui.home/files/iconname-clone-names.tsv`，每行 `包名<TAB>用户<TAB>名称`（当前为 `com.tencent.mm<TAB>999<TAB>888`），并回读校验长度。native 按文件状态刷新缓存；没有名称表时 title 钩子直接放行，但 Dart 标签补丁仍会安装，因此清空自定义名后分身也会解析回自己的标签。
+- **验证**：`iconname_titles_native.log` 出现 `clone labels resolve through LauncherApps with actual users`、`runtime titles installed`、`item title user=999 pkg=com.tencent.mm title=888`、`activity title user=999 pkg=com.tencent.mm title=888`；桌面重启后 `updateItem id=311 title=777` 不再出现；桌面截图主微信仍为 **777**、分身显示 **888**，多次重启保持。
+- **限制**：补丁绑定当前桌面版本的指令特征。HyperOS 桌面更新后若特征不匹配，日志会记录 `scan refused: ...` 并安全跳过（不安装、不崩溃），此时分身会回到系统默认标题，需要更新特征表适配；请生成报告反馈。该补丁只处理 991..999 克隆用户且有名称表条目的应用。
+
+### 3. 移除无效的「添加到桌面」自定义快捷方式（已移除）
+
+- 删除 `CloneShortcutHelper.kt`、`CloneShortcutActivity.kt` 和 Manifest 中的透明入口 Activity；编辑页「添加到桌面」卡片、`requestCloneShortcut` / `onAddToHome` 等入口全部移除。
+- App 启动时调用 `ShortcutManager.removeAllDynamicShortcuts()` 清理 v2.0.21 遗留的动态快捷方式；此后不再向桌面注入额外快捷方式，用户直接使用桌面原有的分身图标即可。
+- 桌面 native 库仍为 `libbadgenative.so` 与新增的 `libtitlenative.so`，`native_init.list` 只有这两个库。
+
+### 4. 移除列表/编辑页的「分身 999」字样（已移除）
+
+- 移除 `CloneBadge`：“分身 999”标签、“分身用户 999”副标题、编辑页顶栏“分身用户 999”前缀与信息行均已删除。
+- 应用列表的“原名”改用 `getPackageInfo(pkg, 0).applicationInfo` 取真实应用名（`getApplicationInfo` 会被模块改名 Hook 影响），再 `getApplicationLabel`。当前列表显示：主微信 **777**、分身 **888**，副标题均为 `原名 微信 · com.tencent.mm`，无“分身 999”字样（顶部统计“1 个分身”和搜索提示“分身”属于功能文案，保留）。
+- “添加到桌面”卡片已从代码移除；列表“分身 999”移除已由真机截图确认。编辑页的最终样式在 v2.0.23 中继续调整（顶部重复保存按钮、全局角标开关已移除）。
+
+使用步骤（当前候选 v2.0.23）：
+
+1. 覆盖安装 `dist/HyperIconName-v2.0.23.apk`，完整重启手机一次（`system_server`/桌面的新 Hook 与 native 库需要重启加载）。
+2. 打开一次 HyperIconName：会同步角标标记与分身名称表，并清理旧动态快捷方式；在应用列表点开分身（显示自定义名称的那一行，如 888）编辑名称/图标，点「保存并应用」。
+3. 桌面会自动重启；等桌面加载完成后，原分身图标即显示自定义名称。如果桌面日志出现 `scan refused`，说明桌面版本特征暂未适配，请生成报告。
+4. 隐藏双开角标：全局开关在设置页「双开应用」切换，桌面会重启；分身编辑页的按分身开关只保存设置，桌面按应用隐藏尚待适配。
+
+## v2.0.21（已废弃）：用「自定义分身快捷方式」绕开桌面名称同步；保存后重启智能助理与安全服务刷新侧边栏
+
+> **v2.0.22 已移除**：`CloneShortcutHelper.kt`、`CloneShortcutActivity.kt`、Manifest 入口与编辑页「添加到桌面」卡片均已删除；App 启动时会清理 v2.0.21 留下的动态快捷方式。以下仅保留作定位过程记录。
+
+本轮把 v2.0.20 装到真机（Redmi K80 Pro / HyperOS 4 / Android 17）后，依据真机日志把分身快捷方式问题定位清楚：**系统侧改名是生效的，但 HyperOS 桌面在启动/重建快捷方式时会把应用分身快捷方式的标题和图标强制同步成主应用**，直接改桌面数据库字段也会在几毫秒内被桌面写回。因此不再和桌面自己的应用快捷方式硬碰，改为由模块 App 自己发布分身快捷方式。
+
+真机日志证据（均为桌面自己的 `debug_log/launcher.log`）：
+
+- 配置里主应用是 `999`、分身是 `666`；`system_server` Hook 正常命中：`LauncherActivityInfo rename com.tencent.mm u=0 -> 999`、`u=999 -> 666`。
+- 桌面 `load_apps` 对分身用户 999 也能拿到 `666`，但桌面 `favorites` 里原有的分身快捷方式（`id=303`，`intent ... i.profile=999`）在启动时被桌面自己改写：`processItem ... id=303 title=666` 后 8ms，紧接着 `updateItem id=303 title=999`。
+- 桌面新建分身快捷方式（`id=310`）时也出现过 `title=666`，6ms 后立即被 `updateItem id=310 title=999` 覆盖——这就是“名称短暂生效又变回去”的来源。
+- 桌面进程没有加载模块的 Java 部分（没有桌面侧 `iconname_hook.log`），只加载了 native 角标库；LSPosed 作用域已确认包含 `system`、`com.android.systemui`、`com.android.settings`、`com.miui.securitycenter`、`com.miui.notification`、`com.miui.home`，**不是漏选作用域**。
+- 直接改桌面数据库的 `title`/`label`/`profileId`/`iconPackage`/组件等字段，都会被桌面启动时覆盖或删除重建（测试已完整备份并全部还原）。
+
+本版改动：
+
+- **新增「自定义分身快捷方式」**（`CloneShortcutHelper.kt` + `CloneShortcutActivity.kt`，Manifest 注册透明入口）：
+  - 模块 App 用 `ShortcutManager.setDynamicShortcuts` 为每个分身发布动态快捷方式。标题取“已保存的分身名称”（没有设置则用分身应用自身名称），图标取“已保存的分身图标”（没有设置则用 LauncherApps 提供的分身图标）。
+  - 分身编辑页底部新增「添加到桌面」卡片：先保存当前名称/图标，再点「添加到桌面（分身名称和图标）」，会调 `requestPinShortcut` 让桌面弹出“添加”确认。
+  - 如果桌面不支持/没有弹窗，可长按桌面上的 **HyperIconName** 图标，在快捷方式菜单里把分身快捷方式拖到桌面（应用启动时也会重新发布动态快捷方式）。
+  - 点击快捷方式 → 透明 `CloneShortcutActivity` → 用 Root 执行 `am start --user 999 -n <LauncherApps 返回的启动组件>` 直接启动分身用户里的应用；失败会 Toast 提示确认 Root 授权。该 Activity 只接受 LauncherApps 校验过的启动组件，不能用来指定任意组件。
+  - 新快捷方式不经过桌面“应用快捷方式”的名称同步路径，因此可以稳定显示分身名称和图标；桌面原来的分身图标仍会被系统显示成主应用名称，**请在添加新快捷方式后长按移除原来的分身图标**。
+  - 快捷方式使用保存时的名称和图标；之后改名/换图标，请先保存并应用，再重新点「添加到桌面」（或从长按菜单重新拖入）。
+- **保存后刷新侧边栏图标**：修改名称/图标后点「保存并应用」或「恢复默认」，除写入主题图标并重启系统桌面外，还会结束并让系统自动重启「智能助理」(`com.miui.personalassistant`) 与「安全服务」(`com.miui.securitycenter`，含 `:ui`、`.remote`、`.power` 等进程)。它们缓存的全局侧边栏图标会随进程重启刷新，不重启就仍显示旧图标。“仅保存配置/仅保存”只写配置，不会重启这些进程。
+- 排查报告：`app=2.0.21`，新增 `sidebar services` 进程列表。
+
+使用步骤：
+
+1. 覆盖安装 `dist/HyperIconName-v2.0.21.apk` 后完整重启手机一次；确认 KernelSU 已给 HyperIconName Root 授权（点击新快捷方式启动分身需要 Root）。
+2. 在 HyperIconName 里进入分身应用的编辑页，设置分身名称/图标，点「保存并应用」。
+3. 在同一编辑页的「添加到桌面」卡片点「添加到桌面（分身名称和图标）」；系统弹窗点「添加」。
+4. 若没弹窗或没添加上：长按桌面上的 HyperIconName 图标 → 在快捷方式菜单里选择分身名称 → 拖到桌面。
+5. 长按移除桌面原来由系统创建的分身图标。
+6. 之后用新的分身快捷方式启动分身；主应用图标不变。
+
+限制：原来由系统为分身自动生成的图标（应用列表里的“分身 999”）依然无法稳定改名，v2.0.21 用新的自定义分身快捷方式替代它。本轮只做了构建与静态校验，没有真机验证。
+
+## v2.0.20：恢复并重做隐藏分身左下角角标；用真正的 LauncherApps 回调修分身桌面快捷方式
+
+> 后续验证（v2.0.22）：本节“用真正的 LauncherApps 回调修分身桌面快捷方式”在真机上仍未成功——桌面确实收到了包变更回调并刷新了应用列表，但它启动时仍会把自己的分身快捷方式标题/图标写回主应用。该方案已由 v2.0.22 的桌面 native 标题补丁取代（v2.0.21 的自定义快捷方式方案也已在 v2.0.22 移除）。
+
+本轮在真机（Redmi K80 Pro / HyperOS 4 / Android 17，v2.0.19）上只读读取了 `hook.log`、LSPosed 配置库、桌面 `debug_log/launcher.log`、桌面布局数据库与桌面截图，确认了两个事实：
+
+- 系统侧改名/图标其实已经正确：`system_server` 的 `LauncherActivityInfo` Hook 对 `u=0` 返回 `999`、对 `u=999` 返回 `777`；桌面 `load_apps` 日志也显示 `user_id 999 ... get_label 777`。
+- 但桌面把快捷方式写成了主应用的样式：`favorites` 里分身的 `id=303`（`intent ... i.profile=999`，`userHandle=999`）标题被写回 `999`，桌面图标也显示主应用的图标。桌面只处理了一条系统对 `com.mi.health` 的 `PACKAGE_CHANGED`，我们之前发的 6 条定向广播没有进入桌面的 `LauncherApps` 回调。
+
+本版改动：
+
+- **隐藏分身左下角角标开关恢复**：设置页 →「双开应用」和分身编辑页里的「隐藏双开应用角标」开关重新显示（全局开关，默认关闭）。
+- **角标 Hook 不再依赖启动时序**：
+  - App 切换开关时用 Root 写入/删除桌面数据目录标记文件 `/data/user_de/0/com.miui.home/files/iconname_badge_hidden`；每次打开 App 也会把本地设置同步到这个标记文件，升级/重启后状态保持。
+  - 桌面进程的 native `libbadgenative.so` 在每次打开 `ic_corp_icon_xspace*` 素材时读取该标记文件，不再等 `Application.onCreate` 才拿到开关；同时保留 Java 设置作为兜底。
+  - native `AAssetManager` Hook 在 `native_init` 或首次 `setEnabled` 时安装，失败可重试；不再出现“安装了 Hook 但拿到的是旧开关”的情况。
+  - 新增 native 日志 `/data/user_de/0/com.miui.home/files/iconname_badge_native.log`，记录 `native_init`、Hook 安装、素材打开与替换。
+- **桌面快捷方式刷新改走真正的 LauncherApps 回调**：
+  - `system_server` 侧保存 `LauncherAppsImpl` 实例，直接调用它自己的 `MyPackageMonitor#onPackageChanged(pkg)`（临时设置 `mChangingUserId`），触发桌面注册的 `IOnAppsChangedListener.onPackageChanged(user, pkg)`；对主用户 0 和分身用户 999 分别发送。
+  - 如果 Android 17 里 `MyPackageMonitor` 的私有方法/字段改名或 profile 过滤没命中，则直接遍历 `LauncherAppsImpl.mListeners`，对每个 `IOnAppsChangedListener` 调用 `onPackageChanged(user, pkg)`；分身 999 还会额外直发一次。旧定向广播保留为最后兜底。
+  - 配置变化后在约 1.2s、4.0s、8.0s、12.0s 各发送一次，覆盖“保存后重启桌面”的窗口。
+  - 目标包名/用户从配置 key（`包名`、`包名@999`）以及恢复默认前出现过的旧 key 中收集，恢复默认也会通知到分身用户。
+- **桌面进程框架 Hook 多次重试**：除了 `onModuleLoaded`，桌面进程在 `onPackageLoaded`/`onPackageReady` 收到 `android`、`system`、`com.miui.home` 时也会再次尝试安装框架 Hook；避免 onModuleLoaded 太早或桌面包没有 classes.dex 时整条 Hook 链静默失效。
+- **桌面进程诊断日志**：桌面 uid 无法写 `/data/system/iconname/hook.log`（root:system 0644），现在桌面进程把模块日志写到 `/data/user_de/0/com.miui.home/files/iconname_hook.log`；报告新增桌面 Hook 日志、native 角标日志、标记文件、桌面 `launcher.log` 关键片段。
+- **排查报告**：`app=2.0.20`，包含 `badge flag`、桌面 `badgenative`/`com.miro.iconname` 的 maps、桌面 Hook 日志与桌面自己的 `launcher.log` 过滤段。
+
+使用前提：覆盖安装 v2.0.20 后**完整重启手机一次**；隐藏角标需要 KernelSU 授予 Root（用于写桌面数据目录标记文件），切换后会自动重启桌面。若分身桌面快捷方式仍显示主应用名称/图标，请在「关于 → 反馈与建议」生成报告；报告里的 `launcher hook log` 与 `launcher debug log (filtered)` 可以直接看出桌面是否收到 `onPackageChanged(user=999, com.tencent.mm)` 以及是否命中 `LauncherActivityInfo.getLabel/getIcon`。
+
+## v2.0.19：继续优化应用分身（桌面刷新通知 + 列表/编辑页区分）
+
+- **桌面刷新通知**：配置发布后，`system_server` 里的内容观察器会在约 1.2 秒后向系统桌面（`com.miui.home`）发送受影响包的 `ACTION_PACKAGE_CHANGED` 广播，并在约 3.5 秒后再补发一次，覆盖“保存后重启桌面”的时机，促使桌面重新读取应用名称/图标、清理缓存（同时纳入被删除/恢复默认的旧包名）。
+- **列表区分分身**：应用列表里分身条目会显示「分身 999」标签，副标题增加「分身用户 999」；主应用与分身同名时排序稳定地把主应用放在前面。
+- **搜索与编辑页**：搜索支持关键词「分身」和 `包名@999`；进入分身编辑页时顶栏标题为「编辑分身应用」，副标题显示分身用户。
+- **排查报告**：新增 `launcher IconName logcat` 段，汇总桌面进程的框架 Hook、`LauncherActivityInfo` 命中与刷新广播日志。
+- 双开角标隐藏功能保持关闭（v2.0.18 已隐藏入口并关闭后台 Hook）；「显示系统应用」开关保持删除。
+- 覆盖安装 v2.0.19 后建议**完整重启手机一次**；本轮只做本地构建和静态检查，没有真机验证。
 ## v2.0.18：暂时隐藏「隐藏双开应用角标」功能
 
-- 按要求暂时关闭双开角标隐藏功能：
+- 按要求把双开角标隐藏功能整体关掉：
   - 设置页的「双开应用」开关和分身编辑页的「隐藏双开应用角标（全局）」开关都不再显示；
-  - Java 层徽章 Hook 控制关闭，不再向 native 库下发启用状态；
+  - 后台角标 Hook（native 素材替换与 Java 徽章 Hook）也关闭，不再加载 `libbadgenative.so`；
   - 相关代码保留在仓库中，后续修好再重新开启。
-- **上传核验**：本版 APK 仍包含 `META-INF/xposed/native_init.list` 和 `libbadgenative.so`，LSPosed 可能仍会自动加载 native 入口并安装 `AAssetManager` Hook；由于 Java 控制层关闭且 native 开关默认为 0，默认不会替换角标素材。详见 [v2.0.18 Release](https://github.com/Yinqiu100102/HyperIconName/releases/tag/v2.0.18) 的上传核验备注。
 - 其余 v2.0.17 的改动保留：移除「显示系统应用」开关、底栏 220ms 渐隐/渐显、恢复默认留在编辑页并显示「恢复完成」、桌面 Hook 在模块加载/包加载阶段提前安装（继续修分身名称/图标）。
 - 覆盖安装 v2.0.18 后仍建议**完整重启手机一次**，确保桌面进程使用新模块。
 
@@ -183,65 +388,68 @@
 
 ## 安装（请按顺序）
 
-> **重要**：我用 ADB 验证保存流程时，把 DeepSeek 的显示名改成了 `TestName`（自定义图标保留）。你可以在编辑 DeepSeek 页面点名称右侧的 `×` 清空，再点顶部「保存并应用」恢复原名；清空名字不会动图标。
+> **V2.1.0 Beta 提示**：覆盖安装不会重置已保存的名称/图标。安装后请打开一次 App 授予 Root，再完整重启手机。最终 Beta 包只做了静态校验，侧边栏 `w0.r/w0.s` 与移除自动节流尚未在最终包真机复测。
 
-1. **安装 APK**。它和上一版 `v1.0.0` 同包名、同签名（`com.miro.iconname`），可以直接覆盖升级。
+1. **安装 APK**。它和旧版同包名、同签名（`com.miro.iconname`），可以直接覆盖升级。
    - 手机点开 APK 安装；若 MIUI 阻止，可连 ADB 用 root 安装：
 
      ```sh
-      adb push HyperIconName-v2.0.18.apk /data/local/tmp/
-      adb shell su -c "pm install -r -g /data/local/tmp/HyperIconName-v2.0.18.apk"
+      adb push HyperIconName-v2.1.0-beta.apk /data/local/tmp/
+      adb shell su -c "pm install -r -g /data/local/tmp/HyperIconName-v2.1.0-beta.apk"
      ```
 
 2. **先打开一次「HyperIconName」**，允许 KernelSU 的 Root 授权。让它在后台把配置发布到系统（约 1 秒）；状态卡片应显示「Root 已授权」。
 
 3. **LSPosed → 模块 → HyperIconName**：
    - 开启模块；
-   - 作用域由模块固定声明（`staticScope=true`）：**系统框架**（`system`）、**系统界面**（`com.android.systemui`）、**设置**（`com.android.settings`）、**手机管家**（`com.miui.securitycenter`）、**通知管理**（`com.miui.notification`）、**系统桌面**（`com.miui.home`）。
-   - 如果 LSPosed 仍显示作用域勾选，请确认以上都勾选，尤其是系统桌面；v2.0.16 起桌面进程里的框架 Hook 需要它（v2.0.18 起角标隐藏入口与 Java 控制层暂时关闭，native 入口仍在包内）。
-   - HyperOS 4 桌面本身没有 `classes.dex`，但它通过 Rust/JNI 调用 `LauncherActivityInfo.getLabel/getIcon` 等框架 API；模块是在桌面进程里 Hook 这些框架方法，而不是 Hook 桌面自己的 Java 类。
+   - 作用域由模块固定声明（`staticScope=true`）：**系统框架**（`system`）、**android**（`android`）、**系统界面**（`com.android.systemui`）、**设置**（`com.android.settings`）、**手机管家**（`com.miui.securitycenter`）、**通知管理**（`com.miui.notification`）、**系统桌面**（`com.miui.home`）。
+   - 如果 LSPosed 仍显示作用域勾选，请确认以上都勾选，尤其是系统桌面；桌面进程会加载 `libbadgenative.so`（角标）和 `libtitlenative.so`（分身标题/图标代理与名称），所以系统桌面必须在作用域内。
+   - HyperOS 4 桌面本身没有 `classes.dex`，也不加载模块 Java 部分；桌面名称由 system_server 的名称副本 + native 标题库修复，角标由 native 角标库处理。设置、SystemUI 等普通进程仍走 Java Hook。
    - 新版入口是 `libxposed API 102`，模块详情里应显示 modern / API 102，而不再是 legacy。若仍显示旧标记，重启一次手机。
 
-4. **重启手机**。第一次启用/从旧版升级后必须重启，`system_server`、SystemUI 和系统桌面的新 Hook 才会加载。
+4. **重启手机**。第一次启用/从旧版升级后必须重启，`system_server`、SystemUI 和系统桌面的新 Hook 才会加载；桌面还会加载 `libtitlenative.so` 与 `libbadgenative.so`。
 
 5. 打开「HyperIconName」：
    - 顶部状态卡片应显示「**系统框架已就绪**」；
    - 在「应用」里选目标应用 → 填新名称 / 选图标（自动居中裁成 256×256）→ 点 **「保存并应用」**；
-   - 只改名称时会直接重启桌面；改了图标会先写 `/data/system/theme/icons` 再重启桌面。
+   - 保存后会发布配置并同步主题图标；同一个可启动分身最多会分配一个无入口的代理包（固定 16 个代理包），App 会从内置资源安装尚未安装的代理包，并写入 `/data/user_de/0/com.miui.home/files/` 下的名称/图标映射表。
+   - 分身编辑页的「隐藏此分身角标」会按分身保存；设置页的「隐藏双开应用角标（Beta 版）」是全局开关。切换后会重写桌面图标并重启桌面，不自动节流。
+   - 「恢复默认」会清除名称、图标和形状等设置；恢复操作留在编辑页并使用当前的「写入图标并重启作用域」流程。
 
-6. 应用生效后：桌面名称/图标变化；通知、设置、手机管家等处的变化依赖固定作用域，部分列表需要重新打开应用或重启系统界面才刷新。
+6. 应用生效后：桌面名称、主应用图标和分身名称/图标由主题图标包与 native Hook 生效；通知、设置、手机管家等处的变化依赖固定作用域，部分列表需要重新打开应用或重启系统界面才刷新。Beta 的功能、测试范围与限制见顶部更新说明、下方「注意与已知边界」和 Release 说明。
 
 ## 特性
 
-- **改名**：`system_server` 里改写 `LauncherAppsService$LauncherAppsImpl` / `IPackageManagerBase` 返回给桌面的副本（`nonLocalizedLabel`，并按记录用户对齐 UID）；同时在系统桌面进程 Hook `LauncherActivityInfo.getLabel` 和 `PackageManager.getApplicationLabel`，按用户读取名称。
-- **桌面图标**：主用户图标由 App 写入 `/data/system/theme/icons`（HyperOS 4 原生桌面的主题图标层），按当前主题轮廓裁切；分身图标由桌面/框架进程的 `LauncherActivityInfo.getIcon` 等 Hook 按用户读取，不再写进主应用的主题包条目。
-- **分身名称/图标**：`LauncherActivityInfoInternal` 记录用户 999 时，服务端副本、客户端 `LauncherActivityInfo.getLabel/getIcon` 和图标 Hook 全部按 `包名@999` 读取；主应用与分身可分别设置。
-- **隐藏双开角标（v2.0.18 暂时关闭）**：v2.0.15/v2.0.16 提供的全局开关（仅设备有分身时显示、默认关闭）；原实现通过桌面进程 native `AAssetManager` 替换 xspace 角标素材，同时 Java `getBadgedIcon/getUserBadgedIcon` 在开关打开时去掉分身角标。v2.0.18 已隐藏设置入口并关闭 Java 控制层，相关代码保留。
+- **改名**：`system_server` 里改写 `LauncherAppsService$LauncherAppsImpl` / `IPackageManagerBase` 返回给桌面的副本（`nonLocalizedLabel`，并按记录用户对齐 UID）；HyperOS 4 桌面进程不加载模块 Java Hook，桌面名称由服务端副本 + native `libtitlenative.so`（Dart 标签解析 + item serializer + Activity label bridge）提供；其它加载模块的进程由 Java `LauncherActivityInfo.getLabel` / `PackageManager.getApplicationLabel` 等 Hook 按用户读取名称。
+- **桌面图标**：主用户图标由 App 写入 `/data/system/theme/icons`，按当前主题轮廓裁切。V2.1.0 Beta 为每个可启动分身分配无入口代理包（最多 16 个）：`libtitlenative.so` 把分身 item 的 `icon_package` 指向代理包，`ThemeIcons` 使用分身自己的自定义图或该分身用户下的应用图标生成主题图标，并按全局/该分身的 `badgeHidden` 决定是否烘焙 `ic_corp_icon_xspace.png` 角标；启动 intent 与用户仍保持 999。见顶部 Beta 真机确认说明与下方测试范围。
+- **分身名称/图标/最近任务**：`LauncherActivityInfoInternal` 记录用户 999 时，服务端副本和按用户名称查询使用 `包名@999`；桌面 native `libtitlenative.so` 配合 `/data/user_de/0/com.miui.home/files/iconname-clone-names.tsv` 修复标题。分身图标走代理包，应用信息/侧边栏由安全服务中的 `w0.c~k`、`w0.r`、`w0.s` Hook 按 `pkg_icon_xspace://` 返回，最近任务由 `system_server` 的 `getRecentTasks` 写入 `TaskDescription` 标题与 128px 图标；作者更新说明称最近任务标题/图标已在真机确认。
+- **隐藏双开角标**：设置页「隐藏双开应用角标（Beta 版）」为全局开关，分身编辑页「隐藏此分身角标」为按分身开关；桌面公共 xspace 角标素材整体隐藏后，由代理主题图标按全局/分身的 `badgeHidden` 决定是否烘焙角标。V2.1.0 Beta 移除了反复写入自动节流：每次切换都会重写主题图标并重启桌面。App 通过 `su -M` 在全局挂载命名空间写入标记并回读校验；最终 Beta 包对侧边栏 `w0.r/w0.s` 与移除节流仅做了静态校验。
 - **系统内名称/图标**：通用 `PackageManager` / `PackageItemInfo` / `LauncherActivityInfo` 与 SystemUI `ExpandedNotification`、`AppIconsManager` Hook。
 - **图标形状**：桌面图标始终按主题形状；「套用主题形状」开关控制通知/设置等处的图标。
 - **恢复**：每个应用可点「恢复原图标」；模块另存了一份未写入前的原始主题底包，重置时不会残留旧的自定义 PNG。
 - **现代 Xposed API**：全部配置通过 `Settings.Global` + `/data/system/iconname/` 共享，不再用 `XSharedPreferences` / `xposedsharedprefs`；不会触发 LSPosed 的 legacy 弃用提示。
-- **关于页**：底部导航第三项「关于」，HBF 风格模块信息、可点击的反馈与建议（生成 `/sdcard/iconname_report.txt`）、使用说明，以及 Miuix / LSPosed / libxposed / Facet / hyperos-dual-badge-hider / AndroidX Compose / Kotlin / AOSP 的致谢。
+- **关于页**：底部导航第三项「关于」，HBF 风格模块信息、可点击的反馈与建议（生成 `/sdcard/iconname_report.txt`）、使用说明，以及 Miuix / LSPosed / libxposed / Facet / hyperos-dual-badge-hider / MiAppXSpace-Magisk / AndroidX Compose / Kotlin / AOSP 的致谢。
 - **悬浮底栏**：HyperOS 4 风格 48dp 紧凑胶囊底栏，带渐变遮罩（覆盖手势小白条）、渐变描边、阴影和弹簧指示器；可按住左右拖动切换标签；进入编辑页/弹窗时 220ms 渐隐，退出后渐显。
 - **渐变遮罩**：顶部状态栏/顶栏与底部悬浮栏都渐渐过渡到页面背景色；内容可滚到顶栏下方渐渐淡出。
 - **页面切换**：`HorizontalPager` 横向滑动；点标签或拖动底栏会平滑滑到对应页面，支持左右滑动内容切页。
 
 ## 注意与已知边界
 
-- **改名/图标在 v2.0.1（未开 R8）上通过 ADB 实测生效**：`hook.log` 有 `LauncherActivityInfo rename` / `PM.*` 命中记录。v2.0.6 起开启 R8 后 Hooker 回调被优化坏（v2.0.11 已修复：Hooker 实现类均有真正的 `intercept` 方法，`xposed-stub` 未打进 APK）。v2.0.13 的预测性返回动画已由用户确认；**v2.0.16/v2.0.17 的桌面重启、取消返回、底栏渐隐渐显、恢复默认、分身名称/图标、桌面框架 Hook 早安装与角标双路径均尚未真机复测**（本轮手机只用于传数据，没有连接/操作手机）。请装上后先完整重启一次再验证。
+- **V2.1.0 Beta 测试范围**：作者更新说明称桌面按分身独立隐藏角标、应用信息页分身图标与角标已真机确认；v2.0.25 的最近任务标题/图标也已在真机确认。**最终 V2.1.0 Beta 包只做了静态校验，侧边栏 `w0.r/w0.s` 与移除自动节流尚未在最终包真机复测**，请先备份再安装。
+- **改名/图标在 v2.0.1（未开 R8）上通过 ADB 实测生效**：`hook.log` 有 `LauncherActivityInfo rename` / `PM.*` 命中记录。v2.0.6 起开启 R8 后 Hooker 回调被优化坏（v2.0.11 已修复：Hooker 实现类均有真正的 `intercept` 方法，`xposed-stub` 未打进 APK）。v2.0.13 的预测性返回动画已由用户确认；**2027-01-01 通过 ADB 只读日志确认 v2.0.19 主应用名称/图标已生效**。v2.0.20 改用真正的 LauncherApps 回调与桌面数据目录日志，真机验证表明桌面仍会把分身快捷方式写回主应用；v2.0.21 的自定义快捷方式方案已废弃。**v2.0.22 内部测试包验证（2027-01-01）**：重启手机后角标标记被桌面进程读到（native 日志 `enabled=0 flag=1`、`hide xspace asset`），桌面分身黄色角标消失；主微信 777、分身 888 在多次重启桌面后保持显示；列表“分身 999”字样清理已由真机截图确认，“添加到桌面”入口已从代码移除。**v2.0.22 内部测试期间还发现桌面标题库在重载时会崩溃，已在 v2.0.23 修复（修复构建真机加载成功，最终包尚未真机验证）。**
 - **自动补写已在 v2.0.1 接入 `FileObserver`**；`hook.log` 里已看到 `theme icons changed, asked app to rewrite`，但完整“换主题 → 自动补回”仍未做一轮实测，如果没回来先手动点一次「写入图标并重启桌面」。
-- **分身应用**：v2.0.16 起名称与图标按分身用户分别处理（服务端记录用户 + 桌面/框架进程 `getLabel/getIcon` Hook）；v2.0.17 又把桌面框架 Hook 提前到 `onModuleLoaded`/`onPackageLoaded` 安装，并增加 `getActivityInfo/getApplicationInfo` 的 UID 对齐兜底。主题图标包仍只保存主用户（用户 0）的图标。此前版本桌面显示主应用名称/图标的问题仍在尝试修复，尚未真机验证。
-- **双开角标隐藏（v2.0.18 暂时关闭）**：原功能是全局的，无法按应用区分；原设计包含 native `AAssetManager` 替换公共 `ic_corp_icon_xspace*.png` 素材，以及 Java `getBadgedIcon/getUserBadgedIcon` 去掉克隆用户角标两条路径。v2.0.18 已隐藏设置页与分身编辑页入口并关闭 Java 控制层；相关代码及 native 库仍保留，后续修复后再开放。当前 APK 的 `native_init.list` 仍可能被 LSPosed 自动加载，但默认不启用角标素材替换。
-- **主题图标包本身不区分用户**：主用户图标写主题包，分身图标走按用户 Hook；图标必须是方形图片，建议满版。
+- **分身名称/图标**：名称通过服务端按用户副本 + 桌面 native `libtitlenative.so`（Dart 标签解析、item serializer、Activity label bridge）配合 `/data/user_de/0/com.miui.home/files/iconname-clone-names.tsv` 修复。图标通过最多 16 个无入口代理包和主题图标修复，应用信息/侧边栏由安全服务中的 `w0.*` Hook 返回，最近任务由 `TaskDescription` 修复。该 native 补丁依赖当前 HyperOS 4 桌面 `libapp_launcher.so` / `libapp.so` 的 AArch64 指令特征；桌面更新后若不匹配会记录 `scan refused: ...` 并安全跳过，需要重新适配。
+- **双开角标隐藏（Beta）**：设置页全局开关为「隐藏双开应用角标（Beta 版）」，分身编辑页「隐藏此分身角标」为按分身开关。桌面公共 xspace 角标素材整体隐藏，角标是否显示由代理主题图标按全局/该分身的 `badgeHidden` 烘焙决定。App 通过 `su -M` 写入标记并回读校验；切换后会重写主题图标并重启桌面，不自动节流。更新模块后需完整重启手机。
+- **主题图标与代理包**：主用户图标仍按包名写入主题包；分身图标通过代理包条目实现，最多支持 16 个可启动分身。图标必须是方形图片，建议满版；若主题包写入失败，App 会清空代理映射避免桌面显示错误图标。
 - **不要同时用 Facet / HyperIconChanger / HyperChanger 改同一个应用**，避免两套图标写入互相覆盖。
-- 系统桌面没有自己的 `classes.dex`，但 v2.0.16 起模块会在桌面进程 Hook 框架类（`LauncherActivityInfo`、`PackageManager`），v2.0.17 起在模块加载/包加载/包就绪三个阶段都尝试安装；v2.0.18 起角标隐藏功能关闭，但 APK 仍打包 `native_init.list` / `libbadgenative.so`，LSPosed 可能自动加载 native 入口。系统桌面作用域现在是必需的。也不要用 FabricatedOverlay / RRO 改 HyperOS 4 桌面图标。
+- 系统桌面没有自己的 `classes.dex`，HyperOS 4 桌面进程不加载模块 Java 部分；v2.0.20 起桌面加载 `libbadgenative.so`（角标），v2.0.22 起加载 `libtitlenative.so`（分身标题/图标代理），因此系统桌面作用域必需。V2.1.0 Beta 的固定作用域还包含 `android` 与 `com.miui.securitycenter`，用于应用信息/侧边栏等 Hook。其它设置、SystemUI 等进程仍使用模块 Java Hook。也不要用 FabricatedOverlay / RRO 改 HyperOS 4 桌面图标。
 - 不修改 APK、不写 `/system`、不刷 KSU 模块；停用 LSPosed 模块并重启可恢复。若图标被写坏，把主题切回默认再切回，或进入编辑页「恢复原图标 → 保存并应用」。
 - `WRITE_SECURE_SETTINGS` 由 App 通过 Root 自动 `pm grant`；如果根授权弹窗没点允许，状态会显示 Root 未授权，保存也会失败，请重新打开应用授权。
 
 ## 排查
 
 - 首页状态一直是「等待系统框架 Hook」：
-  1. LSPosed 里确认已启用本模块，且**系统框架**在作用域内（v2.0.16 起为固定作用域声明）；
+  1. LSPosed 里确认已启用本模块，且**系统框架**、**android**、**手机管家**、**系统桌面**在作用域内（v2.0.16 起为固定作用域声明）；
   2. 必须完整重启一次手机（不是只重启桌面）；
   3. 看 `adb logcat -s IconName`，正常应有 `loaded process=... system=true`、`system_server hooks installed`、`active marker written`；
   4. 看 LSPosed 日志是否有 `IconName` 的 Hook 报错。
@@ -249,15 +457,17 @@
   `su -c "pm grant com.miro.iconname android.permission.WRITE_SECURE_SETTINGS"`。
 - 图标已写入但桌面没变：执行 `su -c "p=$(pidof com.miui.home); [ -n \"$p\" ] && kill -9 $p"`，等桌面重启；仍不行发我 `/data/system/theme/icons` 的 `unzip -l` 输出。
 - 改完名称/图标要重启两遍才生效，或分身仍不生效：
-  1. 确认安装的是 v2.0.18，并在覆盖安装后**完整重启手机一次**；如果 LSPosed 里仍显示作用域选择，确认**系统桌面** `com.miui.home` 已勾选；
-  2. 看 logcat 是否有 `framework hooks installed in onModuleLoaded com.miui.home` / `onPackageLoaded com.miui.home` / `onPackageReady com.miui.home`、`launcher Application.onCreate badge hook installed`；改名称后桌面进程应出现 `LauncherActivityInfo.getLabel` 日志，改图标后出现 `LauncherActivityInfo.getIcon` 日志；
-  3. `hook.log` 里应有 `config loaded: names=...`；服务端改名应有 `LauncherActivityInfo rename ... u=999` 或 `PM.*` 命中记录；
-  4. 若 `config loaded` 的 `names` 为 0，说明没点到保存（编辑页顶部与底部都有「保存并应用」，输入法「完成」也会保存）；若完全没有上述桌面框架 Hook 安装日志，说明桌面作用域/模块注入没生效。
+  1. 确认安装的是 V2.1.0 Beta（`versionName 2.1.0-beta` / `versionCode 31`），并在覆盖安装后**完整重启手机一次**；如果 LSPosed 里仍显示作用域选择，确认**系统桌面** `com.miui.home`、**android** 与 **手机管家** `com.miui.securitycenter` 已勾选；
+  2. HyperOS 4 桌面进程不加载模块 Java Hook，`/data/user_de/0/com.miui.home/files/iconname_hook.log` 不会生成；请用 Root 看 `/data/user_de/0/com.miui.home/files/iconname_titles_native.log`：正常应有 `clone labels resolve through LauncherApps with actual users`、`runtime titles installed`、`item title user=999 pkg=... title=...`。`scan refused: ...` 表示桌面版本特征未匹配；`timed out waiting for launcher libraries: ...` 表示没有找到稳定的库映射；两种情况都需要生成报告反馈；
+  3. `/data/system/iconname/hook.log` 应有 `LauncherActivityInfo rename ... u=999`、`LauncherApps.getApplicationInfo ... -> ...` 或 `PM.*` 命中记录；`config loaded` 应包含 `names=... icons=... badgeHidden=...`；
+  4. 若 `config loaded` 的 `names` 为 0，说明没点到保存（编辑页底部有「保存并应用」，输入法「完成」也会保存）；若没有服务端改名记录，确认作用域和重启；
+  5. 分身名称表在 `/data/user_de/0/com.miui.home/files/iconname-clone-names.tsv`，每行 `包名<TAB>999<TAB>自定义名称`；没有就回 App 点一次「保存并应用」。表中的当前自定义名称若为空或没有该分身，native 不会替换名称，但 Dart 标签补丁仍会安装；
+  6. 分身图标/角标仍异常时：确认代理包已安装（例如 `pm path com.miro.iconname.cloneicon1`），查看 `/data/user_de/0/com.miui.home/files/iconname-clone-icons.tsv`、`iconname-clone-names.tsv` 和 `/data/user_de/0/com.miui.home/files/iconname_badge_native.log`；重新打开 App 或点「写入图标并重启作用域」，再完整重启手机后复测。超过 16 个可启动分身时，代理图标/角标不保证覆盖全部。
 ## 构建（维护用）
 
 需要 JDK 21、Android SDK Platform `android-37.2`、Build-Tools `37.0.0`、Gradle 9.6、AGP 9.5.3（AGP 9 内置 Kotlin；不要再用 `org.jetbrains.kotlin.android`）。
 
-> 本仓库未包含 Gradle Wrapper，需要自行安装 Gradle 9.6.0；发布签名所需的 `keys/iconname.keystore` 也不入库（见 `.gitignore`），构建前请按 `app/build.gradle.kts` 自行准备。
+> 本仓库未包含 Gradle Wrapper、发布签名密钥、`dist/` 与 `research/`，需要自行安装 Gradle 9.6.0 并准备 `keys/iconname.keystore`；`tools/make_clone_proxies.py` 还会读取该签名密钥生成本地代理 APK。下方旧版命令中引用 `research/` 的生成、校验与发版步骤不在本源码包内。
 
 ```powershell
 $env:JAVA_HOME = "<jdk21>"
@@ -281,8 +491,22 @@ $bin = "<ndk>\toolchains\llvm\prebuilt\windows-x86_64\bin"
   -landroid -llog -ldl
 ```
 
-`libbadgenative.so` 已随仓库放在 `app/src/main/jniLibs/arm64-v8a/`，Gradle 构建 APK 时会打包进去。
+### 编译 native 标题库（维护用）
+
+需要同一套 NDK r27c（arm64-v8a）。`app/src/main/cpp/titles_patterns.h` 由 `research/gen_titles_patterns.py` 从 `research/miappxspace/NativePatterns.java`（MiAppXSpace-Magisk，MIT）生成，已随仓库提供。修改 `titles_native.cpp` 后在仓库根目录执行：
+
+```powershell
+$bin = "<ndk>\toolchains\llvm\prebuilt\windows-x86_64\bin"
+& "$bin\aarch64-linux-android31-clang++.cmd" -shared -fPIC -std=c++17 -O2 -Wall -Wextra `
+  '-Wl,-soname,libtitlenative.so' '-Wl,-z,max-page-size=16384' '-Wl,-z,common-page-size=16384' `
+  -o app/src/main/jniLibs/arm64-v8a/libtitlenative.so app/src/main/cpp/titles_native.cpp `
+  -static-libstdc++ -landroid -llog -pthread
+```
+
+`libbadgenative.so` 与 `libtitlenative.so` 都已随仓库放在 `app/src/main/jniLibs/arm64-v8a/`，`app/src/main/resources/META-INF/xposed/native_init.list` 同时列出两个库名；Gradle 构建 APK 时会打包进去，LSPosed 在桌面进程加载它们。
+
+发布时用 `research/make_source_zip.py 2.0.23` 生成源码包，用 `research/verify_v2023.py` 做静态校验（版本、native 库、DEX 字符串、Hooker 数量、签名与 zipalign）。
 
 ## 许可
 
-本项目代码：MIT（见 `LICENSE`）。界面使用 **Miuix**（Apache-2.0）；名称 Hook 与主题图标思路大量参考 **Facet**（MIT，Copyright (c) 2026 giuiu9527）；双开角标 native Hook 思路参考 **hyperos-dual-badge-hider**，详见 `THIRD_PARTY_NOTICES.md`。
+本项目代码：MIT（见 `LICENSE`）。界面使用 **Miuix**（Apache-2.0）；名称 Hook 与主题图标思路大量参考 **Facet**（MIT，Copyright (c) 2026 giuiu9527）；双开角标 native Hook 思路参考 **hyperos-dual-badge-hider**；桌面标题 native 补丁的 ELF 扫描、AArch64 指令特征与 Dart 标签补丁改编自 **MiAppXSpace-Magisk**（MIT，Copyright (c) 2026 Xiao Lan / 单走一个6，上游 isxlan0/MiAppRepeatedlyPass）；详见 `THIRD_PARTY_NOTICES.md`。

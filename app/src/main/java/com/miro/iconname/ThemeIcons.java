@@ -17,7 +17,10 @@ import android.graphics.PorterDuff;
 import android.graphics.PorterDuffXfermode;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
+import android.os.UserHandle;
 import android.util.Base64;
+
+import com.miro.iconname.data.ConfigStore;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -54,6 +57,7 @@ public final class ThemeIcons {
     private static final String KEY_LAST_STAMP = "last_stamp";
     private static final String KEY_BASE_MISSING = "base_missing";
     private static final String DEFAULT_LABEL = "u:object_r:theme_data_file:s0";
+    private static final String BADGE_ASSET = "badge/ic_corp_icon_xspace.png";
     /** /data/system/theme/icons 不存在时的系统默认图标包候选。 */
     private static final String[] FALLBACK_ICONS = {
             "/system/media/theme/default/icons",
@@ -71,6 +75,7 @@ public final class ThemeIcons {
         try {
             SharedPreferences state = ctx.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE);
             Map<String, Bitmap> custom = customIcons(ctx);
+            Set<String> badged = badgedProxies(ctx);
             // 写主题图标包后，未在包内的系统“拟物”图标可能退回普通形状。
             // 为用户未自定义的「设置」补一张当前原图标，保持它的拟物外观。
             if (!custom.isEmpty() && !custom.containsKey("com.android.settings")) {
@@ -92,7 +97,6 @@ public final class ThemeIcons {
 
             if (custom.isEmpty() && !currentIsOurs) return "还没有设置自定义图标";
             if (!force && currentIsOurs && stamp.equals(lastStamp)) return "桌面图标已是最新";
-            if (!force && currentIsOurs && !allowAutoRewrite(ctx)) return "短时间内被系统反复还原，暂停自动重写";
 
             File pristine;
             if (currentIsOurs && baseCache.isFile() && baseCache.length() > 0) {
@@ -129,7 +133,9 @@ public final class ThemeIcons {
                 return "已恢复原桌面图标并重启桌面";
             }
 
-            int written = rewrite(pristine, out, custom, stamp);
+            Bitmap badge = badged.isEmpty() ? null : loadBadgeAsset(ctx);
+            if (!badged.isEmpty() && badge == null) return "写入失败：缺少双开角标素材";
+            int written = rewrite(pristine, out, custom, badged, badge, stamp);
             writeTheme(out, ctx);
             state.edit().putString(KEY_LAST_STAMP, stamp).apply();
             return "已写入 " + written + " 个图标并重启桌面";
@@ -149,21 +155,6 @@ public final class ThemeIcons {
         return ctx.getSharedPreferences(Const.PREFS, Context.MODE_PRIVATE);
     }
 
-    /** 防止和系统「写入 → 被还原 → 再写入」死循环（每次都会重启桌面）：10 分钟内最多自动重写 3 次。 */
-    private static boolean allowAutoRewrite(Context ctx) {
-        SharedPreferences sp = ctx.getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE);
-        long now = System.currentTimeMillis();
-        long start = sp.getLong("window_start", 0);
-        int count = sp.getInt("window_count", 0);
-        if (now - start > 10 * 60_000L || now < start) {
-            start = now;
-            count = 0;
-        }
-        if (count >= 3) return false;
-        sp.edit().putLong("window_start", start).putInt("window_count", count + 1).apply();
-        return true;
-    }
-
     /** 当前主题图标包；不存在就找系统默认图标包；都没有返回 null（从零生成）。 */
     private static String baseIcons() throws Exception {
         StringBuilder cmd = new StringBuilder("for f in ").append(THEME_ICONS);
@@ -179,15 +170,79 @@ public final class ThemeIcons {
             String k = e.getKey();
             if (!k.startsWith(Const.ICON) || !(e.getValue() instanceof String)) continue;
             String key = k.substring(Const.ICON.length());
-            // 主题图标包按包名索引，无法区分主应用和分身。分身（key 带 @999）
-            // 的图标改由桌面/框架进程的 LauncherActivityInfo.getIcon、PackageManager
-            // 图标 Hook 按用户提供；这里只写用户 0 的图标，避免主应用被分身的图标覆盖。
+            // 主题图标包按包名索引，无法区分主应用和分身。分身（key 带 @999）图标
+            // 不直接按原包名写入，避免覆盖主应用；它们会在下面写入各自的代理包条目。
             if (key.indexOf('@') > 0) continue;
             byte[] d = Base64.decode((String) e.getValue(), Base64.DEFAULT);
             Bitmap b = BitmapFactory.decodeByteArray(d, 0, d.length);
             if (b != null) m.put(key, b);
         }
+        // 分身图标：主题包按 icon_package 取图标且没有用户维度，所以给每个可启动分身
+        // 分配一个占位包名，把分身图（自定义图或该分身自己的应用图标）写到占位包对应的
+        // 主题条目下。桌面 native 只把该分身的 icon_package 换成占位包，启动 intent
+        // 保持不变。没有自定义图标的分身也必须走代理，否则无法按应用控制角标。
+        for (Map.Entry<String, String> e : ConfigStore.cloneProxyAssignments(ctx).entrySet()) {
+            String encoded = prefs(ctx).getString(Const.ICON + e.getKey(), null);
+            Bitmap b = null;
+            if (encoded != null && !encoded.isEmpty()) {
+                byte[] d = Base64.decode(encoded, Base64.DEFAULT);
+                b = BitmapFactory.decodeByteArray(d, 0, d.length);
+            }
+            if (b == null) b = cloneBaseIcon(ctx, e.getKey());
+            if (b != null) m.put(e.getValue(), b);
+        }
         return m;
+    }
+
+    /** 当前需要显示双开角标的分身代理包名（全局隐藏打开时返回空）。 */
+    private static Set<String> badgedProxies(Context ctx) {
+        Set<String> out = new HashSet<>();
+        if (ConfigStore.badgeHide(ctx)) return out;
+        for (Map.Entry<String, String> e : ConfigStore.cloneProxyAssignments(ctx).entrySet()) {
+            if (!ConfigStore.badgeHidden(ctx, e.getKey())) out.add(e.getValue());
+        }
+        return out;
+    }
+
+    /** 读取要烘焙进代理图标的双开角标（与桌面原生角标同一张素材，按整张图标等比叠加）。 */
+    private static Bitmap loadBadgeAsset(Context ctx) {
+        try (InputStream in = ctx.getAssets().open(BADGE_ASSET)) {
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inScaled = false;
+            return BitmapFactory.decodeStream(in, null, opts);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** 分身没有自定义图标时，使用该分身用户下 LauncherActivityInfo 的无角标图标。 */
+    private static Bitmap cloneBaseIcon(Context ctx, String key) {
+        int at = key.lastIndexOf('@');
+        if (at <= 0) return null;
+        String pkg = key.substring(0, at);
+        int uid;
+        try {
+            uid = Integer.parseInt(key.substring(at + 1));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        Drawable d = null;
+        try {
+            LauncherApps la = (LauncherApps) ctx.getSystemService(Context.LAUNCHER_APPS_SERVICE);
+            if (la != null) {
+                UserHandle uh = UserHandle.getUserHandleForUid(uid * 100000);
+                List<LauncherActivityInfo> list = la.getActivityList(pkg, uh);
+                if (list != null && !list.isEmpty()) d = list.get(0).getIcon(0);
+            }
+        } catch (Throwable ignored) {
+        }
+        if (d == null) {
+            try {
+                d = ctx.getPackageManager().getApplicationIcon(pkg);
+            } catch (Throwable ignored) {
+            }
+        }
+        return drawableToBitmap(d, 256);
     }
 
     /** 读取系统当前对外的应用图标（优先 LauncherApps，能拿到 launcher 使用的拟物/动态图标）。 */
@@ -207,11 +262,15 @@ public final class ThemeIcons {
             } catch (Throwable ignored) {
             }
         }
+        return drawableToBitmap(d, 256);
+    }
+
+    private static Bitmap drawableToBitmap(Drawable d, int size) {
         if (d == null) return null;
         try {
-            Bitmap b = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888);
+            Bitmap b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
             Canvas c = new Canvas(b);
-            d.setBounds(0, 0, 256, 256);
+            d.setBounds(0, 0, size, size);
             d.draw(c);
             return b;
         } catch (Throwable t) {
@@ -223,9 +282,17 @@ public final class ThemeIcons {
     private static String stampOf(Context ctx) {
         Map<String, Object> sorted = new TreeMap<>();
         for (Map.Entry<String, ?> e : prefs(ctx).getAll().entrySet()) {
-            if (e.getKey().startsWith(Const.ICON)) sorted.put(e.getKey(), e.getValue());
+            if (e.getKey().startsWith(Const.ICON) || e.getKey().startsWith(Const.BADGE)) {
+                sorted.put(e.getKey(), e.getValue());
+            }
         }
-        return Integer.toHexString(sorted.hashCode());
+        // 全局开关、按分身角标开关以及分身列表都会改变代理图标（是否烘焙角标），
+        // 必须进入摘要，切换后才会触发主题包重写。
+        sorted.put("__badge_hide", ConfigStore.badgeHide(ctx));
+        sorted.put("__clones", ConfigStore.cloneProxyAssignments(ctx).toString());
+        // v4 起给每个分身代理图标烘焙双开角标（全局隐藏原生素材）；带版本前缀让
+        // 升级后第一次同步必定重写旧包。
+        return "v4:" + Integer.toHexString(sorted.hashCode());
     }
 
     private static String readStamp(File zip) {
@@ -241,7 +308,8 @@ public final class ThemeIcons {
      * 复制原始主题 zip（pristine 为 null 时从零生成），替换/新增自定义图标，其余条目原样保留
      * （含 STORED/DEFLATED 方式）。因为从原始包出发，已删除的自定义图标不会残留。
      */
-    private static int rewrite(File pristine, File out, Map<String, Bitmap> custom, String stamp) throws Exception {
+    private static int rewrite(File pristine, File out, Map<String, Bitmap> custom,
+                               Set<String> badged, Bitmap badge, String stamp) throws Exception {
         int written = 0;
         Set<String> done = new HashSet<>();
         int size = 256;
@@ -259,7 +327,9 @@ public final class ThemeIcons {
                     Bitmap mask = BitmapFactory.decodeByteArray(data, 0, data.length);
                     if (mask != null) size = mask.getWidth();
                     if (custom.containsKey(pkg) && mask != null) {
-                        data = png(themed(custom.get(pkg), mask));
+                        Bitmap icon = themed(custom.get(pkg), mask);
+                        if (badge != null && badged.contains(pkg)) icon = withBadge(icon, badge);
+                        data = png(icon);
                         done.add(pkg);
                         written++;
                     }
@@ -268,7 +338,9 @@ public final class ThemeIcons {
             }
             for (Map.Entry<String, Bitmap> c : custom.entrySet()) {
                 if (done.contains(c.getKey())) continue;
-                put(zos, ICON_DIR + c.getKey() + ".png", png(themed(c.getValue(), hyperMask(size))), ZipEntry.STORED);
+                Bitmap icon = themed(c.getValue(), hyperMask(size));
+                if (badge != null && badged.contains(c.getKey())) icon = withBadge(icon, badge);
+                put(zos, ICON_DIR + c.getKey() + ".png", png(icon), ZipEntry.STORED);
                 written++;
             }
             put(zos, STAMP, stamp.getBytes("UTF-8"), ZipEntry.STORED);
@@ -321,6 +393,17 @@ public final class ThemeIcons {
         Paint p = new Paint();
         p.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
         c.drawBitmap(mask, 0, 0, p);
+        return out;
+    }
+
+    /** 在已经套好形状的主题图标上叠加双开角标（整张画布等比，与桌面原生的位置一致）。 */
+    private static Bitmap withBadge(Bitmap base, Bitmap badge) {
+        int w = base.getWidth(), h = base.getHeight();
+        Bitmap out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(out);
+        c.drawBitmap(base, 0, 0, null);
+        Paint p = new Paint(Paint.FILTER_BITMAP_FLAG | Paint.ANTI_ALIAS_FLAG);
+        c.drawBitmap(badge, null, new Rect(0, 0, w, h), p);
         return out;
     }
 

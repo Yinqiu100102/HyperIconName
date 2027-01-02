@@ -21,10 +21,13 @@ keystore.pass
 
 # Local Android SDK copy
 tools/android-sdk/
+# Local build scratch
+tools/tmp/
 
 # Distribution artifacts
 dist/
 *.apk
+!app/src/main/assets/cloneicon/*.apk
 *.aab
 
 # OS / editor files

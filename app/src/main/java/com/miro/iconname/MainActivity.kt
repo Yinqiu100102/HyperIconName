@@ -2,6 +2,7 @@ package com.miro.iconname
 
 import android.app.Activity
 import android.content.Context
+import android.content.pm.ShortcutManager
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
@@ -61,6 +62,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
@@ -93,6 +95,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
@@ -206,8 +209,8 @@ private data class DialogSpec(
     val onConfirm: (() -> Unit)? = null,
 )
 
-/** 角标隐藏功能暂时隐藏入口；底层 BADGE_HIDE_FEATURE 同步关闭。 */
-private const val SHOW_BADGE_HIDE_UI = false
+/** 双开角标隐藏已恢复；底层 ModernHook.BADGE_HIDE_FEATURE 同步开启。 */
+private const val SHOW_BADGE_HIDE_UI = true
 
 /** HyperOS 应用分身固定为 user 999；额外多开模块会使用 998..991，同样视为分身。 */
 private fun isCloneProfile(userId: Int): Boolean = userId in 991..999
@@ -291,21 +294,20 @@ private fun IconNameApp() {
         }
     }
 
-    fun applyAll() = runBusy("正在写入桌面图标并重启桌面…") {
+    fun applyAll() = runBusy("正在写入图标并重启作用域…") {
         val pub = ConfigStore.publish(context)
         if (pub.startsWith("写入系统配置失败")) pub
         else pub + "\n" + ConfigStore.applyIconsAndRestart(context)
     }
 
-    // 全局「隐藏双开应用角标」。开启/关闭后写 Settings.Global 并重启桌面，
-    // 系统桌面进程会在下次启动时读取开关并切换 native 角标 Hook。
+    // 全局「隐藏双开应用角标」。修改后重写代理主题图标（全部不带角标）并重启桌面。
     fun applyHideDualBadge(enabled: Boolean) {
         if (busy) return
         val previous = hideDualBadge
         hideDualBadge = enabled
         dialog = null
         busy = true
-        busyTitle = if (enabled) "正在隐藏双开角标并重启桌面…" else "正在恢复双开角标并重启桌面…"
+        busyTitle = if (enabled) "正在隐藏所有分身角标并刷新桌面图标…" else "正在恢复分身角标并刷新桌面图标…"
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 try {
@@ -317,22 +319,89 @@ private fun IconNameApp() {
                             ConfigStore.setBadgeHide(context, previous)
                             false to pub
                         } else {
-                            val restart = ConfigStore.restartHome(context)
-                            val note = if (enabled) {
-                                "已开启：桌面所有双开应用的黄色角标都会隐藏。"
+                            val sync = ConfigStore.syncCloneProxyIcons(context)
+                            if (ConfigStore.syncFailed(sync)) {
+                                ConfigStore.setBadgeHide(context, previous)
+                                runCatching { ConfigStore.publishBadgeHide(context, previous) }
+                                runCatching { ConfigStore.syncCloneProxyIcons(context) }
+                                false to sync
                             } else {
-                                "已关闭：桌面双开应用的黄色角标会恢复显示。"
+                                val sidebar = ConfigStore.restartSidebarServices()
+                                if (sync.startsWith("桌面图标已是最新")) ConfigStore.restartHome(context)
+                                val note = if (enabled) {
+                                    "已开启：桌面所有分身的黄色角标都会隐藏。"
+                                } else {
+                                    "已关闭：桌面分身的黄色角标会恢复显示；按分身单独开启隐藏的仍然隐藏。"
+                                }
+                                true to "$note\n$sync\n$sidebar"
                             }
-                            true to "$note\n$restart\n\n如果桌面没有变化，请确认 LSPosed 作用域已勾选「系统桌面」，并在更新模块后完整重启手机。"
                         }
                     }
                 } catch (t: Throwable) {
                     runCatching { ConfigStore.setBadgeHide(context, previous) }
+                    runCatching { ConfigStore.publishBadgeHide(context, previous) }
+                    runCatching { ConfigStore.syncCloneProxyIcons(context) }
                     false to "失败：${t.message ?: t.javaClass.simpleName}"
                 }
             }
             if (!result.first) hideDualBadge = previous
             busy = false
+            refreshRuntime()
+            dialog = DialogSpec(
+                title = if (result.first) "操作完成" else "操作未完成",
+                message = result.second,
+            )
+        }
+    }
+
+    // 单个分身的「隐藏角标」开关；只重写这个分身的代理图标，不影响其他分身。
+    fun applyHideCloneBadge(entry: AppEntry, enabled: Boolean) {
+        if (busy || entry.userId !in 991..999) return
+        val key = entry.key
+        val previous = ConfigStore.badgeHidden(context, key)
+        dialog = null
+        busy = true
+        busyTitle = if (enabled) "正在隐藏此分身的角标并重写桌面图标…" else "正在恢复此分身的角标并重写桌面图标…"
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    if (!ConfigStore.setBadgeHidden(context, key, enabled)) {
+                        false to "保存角标设置失败"
+                    } else {
+                        val pub = ConfigStore.publish(context)
+                        if (pub.startsWith("写入系统配置失败") || pub.startsWith("失败")) {
+                            ConfigStore.setBadgeHidden(context, key, previous)
+                            false to pub
+                        } else {
+                            val sync = ConfigStore.syncCloneProxyIcons(context)
+                            if (ConfigStore.syncFailed(sync)) {
+                                ConfigStore.setBadgeHidden(context, key, previous)
+                                runCatching { ConfigStore.publish(context) }
+                                runCatching { ConfigStore.syncCloneProxyIcons(context) }
+                                false to sync
+                            } else {
+                                val sidebar = ConfigStore.restartSidebarServices()
+                                if (sync.startsWith("桌面图标已是最新")) ConfigStore.restartHome(context)
+                                val note = if (enabled) {
+                                    "已开启：只隐藏「${entry.label}」这个分身的黄色角标。"
+                                } else {
+                                    "已关闭：「${entry.label}」这个分身的黄色角标会恢复显示。"
+                                }
+                                val globalNote = if (hideDualBadge) {
+                                    "\n当前设置页的全局开关处于开启状态，所有分身角标都会被隐藏。"
+                                } else ""
+                                true to "$note$globalNote\n$sync\n$sidebar"
+                            }
+                        }
+                    }
+                } catch (t: Throwable) {
+                    runCatching { ConfigStore.setBadgeHidden(context, key, previous) }
+                    runCatching { ConfigStore.publish(context) }
+                    false to "失败：${t.message ?: t.javaClass.simpleName}"
+                }
+            }
+            busy = false
+            revision++
             refreshRuntime()
             dialog = DialogSpec(
                 title = if (result.first) "操作完成" else "操作未完成",
@@ -395,9 +464,20 @@ private fun IconNameApp() {
         apps = loaded
         loading = false
         refreshRuntime()
+        // 清理旧版 v2.0.21 发布过的“自定义分身快捷方式”，不再向桌面注入额外快捷方式。
+        withContext(Dispatchers.IO) {
+            runCatching { context.getSystemService(ShortcutManager::class.java)?.removeAllDynamicShortcuts() }
+        }
         if (rootOk) {
             // 从旧版升级过来时，把旧的 SharedPreferences 配置发布给新 Hook。
-            withContext(Dispatchers.IO) { runCatching { ConfigStore.publish(context) } }
+            withContext(Dispatchers.IO) {
+                runCatching { ConfigStore.publish(context) }
+            }
+            // 把分身图标代理包、桌面映射表、主题图标包与原生角标标记对齐
+            // （升级后首次打开会自动迁移一次）。
+            withContext(Dispatchers.IO) {
+                runCatching { ConfigStore.syncCloneProxyIcons(context) }
+            }
         }
     }
 
@@ -476,8 +556,9 @@ private fun IconNameApp() {
 
     // 编辑页层自己的顶栏（跟编辑页一起从右侧滑入、滑出）。
     val editorTopBarContent: @Composable () -> Unit = {
+        val cloneUser = editing?.takeIf { it.userId != 0 }?.userId
         SmallTopAppBar(
-            title = "编辑应用",
+            title = if (cloneUser != null) "编辑分身应用" else "编辑应用",
             subtitle = "名称、图标与主题形状",
             color = Color.Transparent,
             navigationIcon = {
@@ -571,7 +652,6 @@ private fun IconNameApp() {
                                 },
                                 busy = busy,
                                 onApply = { applyAll() },
-                                onRecheck = { reload() },
                             )
 
                             else -> AboutScreen(
@@ -609,15 +689,14 @@ private fun IconNameApp() {
                             topPadding = editorTopBarPadding,
                             scrollState = editorScroll,
                             resetTick = editorResetTick,
-                            badgeHide = hideDualBadge,
-                            onBadgeHideChange = { applyHideDualBadge(it) },
+                            onBadgeHideChange = { applyHideCloneBadge(editorEntry, it) },
                             onSave = { name, b64, cleared, shape, applyNow ->
                                 saveEntry(editorEntry, name, b64, cleared, shape, applyNow)
                             },
                             onReset = {
                                 dialog = DialogSpec(
                                     title = "恢复默认",
-                                    message = "将清除「${editorEntry.label}」的自定义名称、图标与形状设置，并恢复桌面默认显示。\n完成后仍会停留在此编辑页。",
+                                    message = "将清除「${editorEntry.label}」的自定义名称、图标、形状与角标隐藏设置，并恢复桌面默认显示。\n完成后仍会停留在此编辑页。",
                                     confirmText = "恢复默认",
                                     cancelText = "取消",
                                     onConfirm = {
@@ -733,15 +812,19 @@ private fun HomeScreen(
     var search by remember { mutableStateOf(TextFieldValue("")) }
     val q = search.text.trim().lowercase()
     val customized = remember(revision, apps) { apps.count { ConfigStore.isCustomized(context, it.key) } }
+    val cloneCount = remember(apps) { apps.count { it.userId != 0 } }
     val filtered = remember(apps, search.text, revision) {
         apps.asSequence()
             .filter { e ->
                 q.isEmpty() || e.label.lowercase().contains(q) || e.pkg.lowercase().contains(q) ||
-                    (ConfigStore.customName(context, e.key)?.lowercase()?.contains(q) == true)
+                    e.key.lowercase().contains(q) ||
+                    (ConfigStore.customName(context, e.key)?.lowercase()?.contains(q) == true) ||
+                    (e.userId != 0 && q.contains("分身"))
             }
             .sortedWith(
                 compareByDescending<AppEntry> { ConfigStore.isCustomized(context, it.key) }
                     .thenBy { it.label.lowercase() }
+                    .thenBy { it.userId }
                     .thenBy { it.pkg },
             )
             .toList()
@@ -762,34 +845,83 @@ private fun HomeScreen(
             )
         }
         item {
-            TextField(
-                value = search,
-                onValueChange = { search = it },
-                label = "搜索应用名或包名",
-                useLabelAsPlaceholder = true,
-                singleLine = true,
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = null,
-                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier.size(20.dp),
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                MiuixTheme.colorScheme.primaryContainer.copy(alpha = 0.62f),
+                                MiuixTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
+                            ),
+                        ),
                     )
-                },
-                trailingIcon = if (search.text.isNotEmpty()) {
-                    {
-                        IconButton(onClick = { search = TextFieldValue("") }) {
+                    .border(
+                        1.dp,
+                        MiuixTheme.colorScheme.primary.copy(alpha = 0.20f),
+                        RoundedCornerShape(24.dp),
+                    )
+                    .padding(horizontal = 13.dp, vertical = 7.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(MiuixTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = MiuixTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (search.text.isEmpty()) {
+                            Text(
+                                text = "搜索应用名、包名或「分身」",
+                                style = MiuixTheme.textStyles.body1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                        }
+                        BasicTextField(
+                            value = search,
+                            onValueChange = { search = it },
+                            singleLine = true,
+                            textStyle = MiuixTheme.textStyles.body1.copy(
+                                color = MiuixTheme.colorScheme.onSurface,
+                            ),
+                            cursorBrush = SolidColor(MiuixTheme.colorScheme.primary),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 9.dp),
+                        )
+                    }
+                    if (search.text.isNotEmpty()) {
+                        Spacer(Modifier.width(6.dp))
+                        Box(
+                            Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                                .clickable { search = TextFieldValue("") },
+                            contentAlignment = Alignment.Center,
+                        ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
                                 contentDescription = "清除搜索",
                                 tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier.size(17.dp),
                             )
                         }
                     }
-                } else null,
-                modifier = Modifier.fillMaxWidth(),
-            )
+                }
+            }
         }
         item {
             Row(
@@ -805,7 +937,9 @@ private fun HomeScreen(
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = "${filtered.size} 个应用" + if (customized > 0) " · $customized 个已修改" else "",
+                    text = "${filtered.size} 个应用" +
+                        (if (cloneCount > 0) " · $cloneCount 个分身" else "") +
+                        (if (customized > 0) " · $customized 个已修改" else ""),
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
@@ -1012,7 +1146,10 @@ private fun AppCard(
                 }
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = if (alias != null) "原名 ${entry.label} · ${entry.pkg}" else entry.pkg,
+                    text = buildString {
+                        if (alias != null) append("原名 ${entry.label} · ")
+                        append(entry.pkg)
+                    },
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     maxLines = 1,
@@ -1068,7 +1205,6 @@ private fun EditorScreen(
     topPadding: Dp,
     scrollState: ScrollState,
     resetTick: Int,
-    badgeHide: Boolean,
     onBadgeHideChange: (Boolean) -> Unit,
     onSave: (name: String, iconBase64: String?, iconCleared: Boolean, shape: Boolean, applyNow: Boolean) -> Unit,
     onReset: () -> Unit,
@@ -1082,6 +1218,7 @@ private fun EditorScreen(
     var newIconBitmap by remember(entry.key) { mutableStateOf<Bitmap?>(null) }
     var newIconBase64 by remember(entry.key) { mutableStateOf<String?>(null) }
     var iconCleared by remember(entry.key) { mutableStateOf(false) }
+    val cloneBadgeHidden = remember(entry.key, revision) { ConfigStore.badgeHidden(context, entry.key) }
 
     LaunchedEffect(resetTick) {
         if (resetTick == 0) return@LaunchedEffect
@@ -1140,20 +1277,13 @@ private fun EditorScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (entry.userId != 0) {
-                        Text(
-                            text = "分身用户 ${entry.userId}",
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                    }
                 }
             }
         }
 
         if (entry.userId != 0) {
             Text(
-                text = "名称、图标与主题形状可以按分身单独设置；系统桌面和应用信息会优先显示分身自己的设置。若桌面仍显示主应用，请重启桌面后再看。",
+                text = "名称、图标与主题形状可以按分身单独保存；分身名称会显示在桌面、应用信息与后台任务卡片。桌面、应用信息与侧边栏里的分身图标和角标会按分身设置显示（需在 LSPosed 中启用本模块）。",
                 style = MiuixTheme.textStyles.footnote2,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 modifier = Modifier.padding(horizontal = 6.dp),
@@ -1163,52 +1293,29 @@ private fun EditorScreen(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .clickable { onBadgeHideChange(!badgeHide) }
+                        .clickable { onBadgeHideChange(!cloneBadgeHidden) }
                         .padding(horizontal = 20.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            text = "隐藏双开应用角标（全局）",
+                            text = "隐藏此分身角标",
                             style = MiuixTheme.textStyles.body1,
                             fontWeight = FontWeight.SemiBold,
                             color = MiuixTheme.colorScheme.onSurface,
                         )
                         Spacer(Modifier.height(3.dp))
                         Text(
-                            text = "开启后隐藏桌面所有双开应用的黄色角标；需要 LSPosed 启用模块并完整重启手机（固定作用域已包含系统桌面）。",
+                            text = "按分身保存隐藏设置；只隐藏这个分身应用自己的黄色角标，不影响其他分身。设置页的「隐藏双开应用角标（Beta 版）」才是一次隐藏所有分身角标。切换后会重写桌面图标并重启桌面。",
                             style = MiuixTheme.textStyles.footnote2,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             lineHeight = 19.sp,
                         )
                     }
                     Spacer(Modifier.width(12.dp))
-                    Switch(checked = badgeHide, onCheckedChange = { onBadgeHideChange(it) })
+                    Switch(checked = cloneBadgeHidden, onCheckedChange = { onBadgeHideChange(it) })
                 }
             }
-            }
-        }
-
-        // 键盘弹出时会遮住页面底部的按钮，所以保存入口在顶部也放一份，
-        // 输入完名称无需收起键盘/滚动就能直接保存。
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Button(
-                onClick = {
-                    onSave(nameField.text, newIconBase64, iconCleared, shape, true)
-                },
-                modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColorsPrimary(),
-            ) {
-                Text("保存并应用")
-            }
-            Button(
-                onClick = { onSave(nameField.text, newIconBase64, iconCleared, shape, false) },
-                modifier = Modifier.weight(1f),
-            ) {
-                Text("仅保存")
             }
         }
 
@@ -1369,7 +1476,7 @@ private fun EditorScreen(
             modifier = Modifier.fillMaxWidth(),
         )
         Text(
-            text = "「保存并应用」在页面顶部也有按钮；输入法右下角「完成/确定」也可直接保存。保存后会写入配置，再写入桌面图标并重启桌面；仅改名称时则直接重启桌面。",
+            text = "输入法右下角「完成/确定」也可直接保存。保存后会写入配置，再写入桌面图标并重启桌面、智能助理与安全服务（刷新侧边栏图标）；仅改名称时则直接重启这些进程。",
             style = MiuixTheme.textStyles.footnote2,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             textAlign = TextAlign.Center,
@@ -1398,7 +1505,6 @@ private fun SettingsScreen(
     onPredictiveBackChange: (Boolean) -> Unit,
     busy: Boolean,
     onApply: () -> Unit,
-    onRecheck: () -> Unit,
 ) {
     val customized = remember(revision) { ConfigStore.customizedCount(context) }
     val icons = remember(revision) { ConfigStore.iconCount(context) }
@@ -1458,7 +1564,7 @@ private fun SettingsScreen(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "配置保存后先发布给系统框架，再写入主题图标并重启桌面。",
+                    text = "配置保存后先发布给系统框架，再写入主题图标并重启桌面、智能助理与安全服务（刷新侧边栏图标）。",
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
@@ -1468,14 +1574,8 @@ private fun SettingsScreen(
                     enabled = !busy,
                     colors = ButtonDefaults.buttonColorsPrimary(),
                 ) {
-                    Text("写入图标并重启桌面")
+                    Text("写入图标并重启作用域")
                 }
-                TextButton(
-                    text = "重新检测状态",
-                    onClick = onRecheck,
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !busy,
-                )
             }
         }
 
@@ -1492,14 +1592,14 @@ private fun SettingsScreen(
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(
-                                text = "隐藏双开应用角标",
+                                text = "隐藏双开应用角标（Beta 版）",
                                 style = MiuixTheme.textStyles.body1,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MiuixTheme.colorScheme.onSurface,
                             )
                             Spacer(Modifier.height(3.dp))
                             Text(
-                                text = "开启后，桌面所有双开应用的黄色分身角标都会隐藏，不影响主应用。切换后会自动重启桌面。",
+                                text = "隐藏所有分身角标",
                                 style = MiuixTheme.textStyles.footnote2,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 lineHeight = 19.sp,
@@ -1512,7 +1612,7 @@ private fun SettingsScreen(
                         )
                     }
                     Text(
-                        text = "需要 LSPosed 启用模块并完整重启手机；固定作用域已包含系统桌面。",
+                        text = "切换后会重写桌面图标并重启桌面；按应用单独隐藏在分身编辑页设置。需要 LSPosed 启用模块。",
                         style = MiuixTheme.textStyles.footnote2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 14.dp),
@@ -1600,7 +1700,7 @@ private fun AboutScreen(topPadding: Dp, scrollState: ScrollState) {
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "v2.0.18 · 应用名称与图标定制 · LSPosed 模块",
+                text = "V2.1.0 Beta 版 · 应用名称与图标定制 · LSPosed 模块",
                     style = MiuixTheme.textStyles.footnote2,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     lineHeight = 18.sp,
@@ -1611,7 +1711,7 @@ private fun AboutScreen(topPadding: Dp, scrollState: ScrollState) {
         SectionLabel("模块")
         Card(cornerRadius = 24.dp, modifier = Modifier.fillMaxWidth()) {
             Column {
-                AboutValueRow("版本", "2.0.18")
+                AboutValueRow("版本", "V2.1.0 Beta 版")
                 ThinDivider()
                 AboutValueRow("开发者", "l77333")
             }
@@ -1642,11 +1742,12 @@ private fun AboutScreen(topPadding: Dp, scrollState: ScrollState) {
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 InfoBullet(1, "在「应用」里选一个应用，填新名称、选新图标，点「保存并应用」。")
-                InfoBullet(2, "桌面名称由系统框架 Hook 提供；桌面图标写入 /data/system/theme/icons，按当前主题轮廓裁切。")
+                InfoBullet(2, "桌面名称由系统框架 Hook 提供；桌面图标写入 /data/system/theme/icons，按当前主题轮廓裁切。分身自定义图标通过每个分身独立的图标代理包显示，点击仍启动原分身。")
                 InfoBullet(3, "通知、设置、手机管家等处的名称与图标，需要在 LSPosed 中为对应应用勾选作用域。")
                 InfoBullet(4, "换主题或主题被系统重置后，模块会自动补写图标；10 分钟内最多自动重试 3 次。")
                 InfoBullet(5, "恢复原图标：进入应用 → 点「恢复原图标」→「保存并应用」。桌面图标会从原始主题包重新生成。")
-                InfoBullet(6, "应用分身可单独改名称与图标；系统桌面和应用信息会优先显示分身自己的设置。")
+                InfoBullet(6, "应用分身可单独改名称与桌面图标；应用信息页与侧边栏里的分身图标尚未适配，仍可能显示主应用图。")
+                InfoBullet(7, "隐藏双开应用左下角角标：设置页 →「双开应用」的「隐藏所有分身角标」一次隐藏全部分身；分身编辑页的「隐藏此分身角标」只隐藏这个分身应用自己的角标。切换后会重写桌面图标并重启桌面。")
             }
         }
 
@@ -1667,6 +1768,9 @@ private fun AboutScreen(topPadding: Dp, scrollState: ScrollState) {
                 }
                 ThanksItem("hyperos-dual-badge-hider", "双开角标 native Hook 思路参考 · https://github.com/China-BlueFat/hyperos-dual-badge-hider") {
                     uriHandler.openUri("https://github.com/China-BlueFat/hyperos-dual-badge-hider")
+                }
+                ThanksItem("MiAppXSpace-Magisk", "桌面标题 native 补丁思路与指令特征 · https://github.com/L0NE-6/MiAppXSpace-Magisk") {
+                    uriHandler.openUri("https://github.com/L0NE-6/MiAppXSpace-Magisk")
                 }
                 ThanksItem("Jetpack Compose / AndroidX", "https://developer.android.com/jetpack/androidx") {
                     uriHandler.openUri("https://developer.android.com/jetpack/androidx")

@@ -18,13 +18,47 @@
 #include <android/asset_manager.h>
 #include <android/log.h>
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <pthread.h>
+#include <stdarg.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/types.h>
+#include <time.h>
+#include <unistd.h>
 
 #define LOG_TAG "IconNameBadge"
-#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
+#define BADGE_FLAG_PATH "/data/user_de/0/com.miui.home/files/iconname_badge_hidden"
+#define BADGE_LOG_PATH "/data/user_de/0/com.miui.home/files/iconname_badge_native.log"
+
+static pthread_mutex_t g_log_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* logcat 在 HyperOS 4 上开机后不再进主缓冲，所以同时写桌面自己的 DE 数据目录。 */
+static void badge_log(const char *fmt, ...) {
+    char msg[512];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(msg, sizeof(msg), fmt, ap);
+    va_end(ap);
+    __android_log_print(ANDROID_LOG_INFO, LOG_TAG, "%s", msg);
+    pthread_mutex_lock(&g_log_lock);
+    FILE *f = fopen(BADGE_LOG_PATH, "a");
+    if (f) {
+        time_t now = time(NULL);
+        struct tm tmv;
+        localtime_r(&now, &tmv);
+        char ts[32];
+        strftime(ts, sizeof(ts), "%Y-%m-%d %H:%M:%S", &tmv);
+        fprintf(f, "%s [%d] %s\n", ts, (int) getpid(), msg);
+        fclose(f);
+        chmod(BADGE_LOG_PATH, 0644);
+    }
+    pthread_mutex_unlock(&g_log_lock);
+}
+
+#define LOGI(...) badge_log(__VA_ARGS__)
 
 /* LSPosed native API（api 102）的入口结构，与 reference native_init.list 机制配套。 */
 typedef int (*HookFunType)(void *func, void *replace, void **backup);
@@ -39,6 +73,20 @@ typedef NativeOnModuleLoaded (*NativeInit)(const NativeAPIEntries *entries);
 
 static HookFunType g_hook = NULL;
 static volatile int g_enabled = 0;
+
+/* App 用 root 写入/删除的持久标记；桌面进程启动早期就能读到，不依赖 Settings 时序。 */
+static int flag_enabled(void) {
+    int fd = open(BADGE_FLAG_PATH, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return 0;
+    char b[8] = {0};
+    ssize_t n = read(fd, b, sizeof(b) - 1);
+    close(fd);
+    return n > 0 && b[0] == '1';
+}
+
+static int badge_hidden_now(void) {
+    return g_enabled || flag_enabled();
+}
 
 /* 192x192 RGBA 全透明 PNG（自己生成，仅 223 字节）。 */
 static const unsigned char TRANSPARENT_PNG[] = {
@@ -118,30 +166,36 @@ static ssize_t (*orig_read)(AAsset *, void *, size_t) = NULL;
 static void (*orig_close)(AAsset *) = NULL;
 
 static AAsset *proxy_open(AAssetManager *mgr, const char *filename, int mode) {
-    AAsset *asset = orig_open(mgr, filename, mode);
-    if (asset && g_enabled && is_xspace_badge(filename)) {
-        track(asset);
-        LOGI("hide xspace asset: %s", filename);
+    AAsset *asset = orig_open ? orig_open(mgr, filename, mode) : NULL;
+    if (asset && is_xspace_badge(filename)) {
+        int hidden = badge_hidden_now();
+        if (filename && strstr(filename, "ic_corp_icon_xspace") != NULL) {
+            LOGI("open xspace asset: %s hidden=%d", filename, hidden);
+        }
+        if (hidden) {
+            track(asset);
+            LOGI("hide xspace asset: %s", filename);
+        }
     }
     return asset;
 }
 
 static const void *proxy_getBuffer(AAsset *asset) {
-    if (g_enabled && is_tracked(asset)) {
+    if (badge_hidden_now() && is_tracked(asset)) {
         return TRANSPARENT_PNG;
     }
-    return orig_getBuffer(asset);
+    return orig_getBuffer ? orig_getBuffer(asset) : NULL;
 }
 
 static off_t proxy_getLength(AAsset *asset) {
-    if (g_enabled && is_tracked(asset)) {
+    if (badge_hidden_now() && is_tracked(asset)) {
         return (off_t) TRANSPARENT_PNG_LEN;
     }
-    return orig_getLength(asset);
+    return orig_getLength ? orig_getLength(asset) : 0;
 }
 
 static ssize_t proxy_read(AAsset *asset, void *buf, size_t count) {
-    if (g_enabled) {
+    if (badge_hidden_now()) {
         pthread_mutex_lock(&g_lock);
         int index = tracked_index_locked(asset);
         if (index >= 0) {
@@ -159,7 +213,7 @@ static ssize_t proxy_read(AAsset *asset, void *buf, size_t count) {
         }
         pthread_mutex_unlock(&g_lock);
     }
-    return orig_read(asset, buf, count);
+    return orig_read ? orig_read(asset, buf, count) : -1;
 }
 
 static void proxy_close(AAsset *asset) {
@@ -181,7 +235,10 @@ static int g_installed = 0;
 
 static void install_asset_hooks(void) {
     if (g_installed) return;
-    g_installed = 1;
+    if (!g_hook) {
+        LOGI("install_asset_hooks: g_hook is null");
+        return;
+    }
 
     void *handle = dlopen("libandroid.so", RTLD_NOW | RTLD_NOLOAD);
     if (!handle) handle = dlopen("libandroid.so", RTLD_NOW);
@@ -195,12 +252,17 @@ static void install_asset_hooks(void) {
     void *p_read = dlsym(handle, "AAsset_read");
     void *p_close = dlsym(handle, "AAsset_close");
 
-    do_hook(p_open, (void *) proxy_open, (void **) &orig_open, "AAssetManager_open");
+    int rc_open = do_hook(p_open, (void *) proxy_open, (void **) &orig_open, "AAssetManager_open");
+    if (rc_open != 0 || !orig_open) {
+        LOGI("AAssetManager_open hook failed rc=%d; will retry on setEnabled", rc_open);
+        return;
+    }
+    g_installed = 1;
     do_hook(p_getBuffer, (void *) proxy_getBuffer, (void **) &orig_getBuffer, "AAsset_getBuffer");
     do_hook(p_getLength, (void *) proxy_getLength, (void **) &orig_getLength, "AAsset_getLength");
     do_hook(p_read, (void *) proxy_read, (void **) &orig_read, "AAsset_read");
     do_hook(p_close, (void *) proxy_close, (void **) &orig_close, "AAsset_close");
-    LOGI("asset hooks installed (enabled=%d)", g_enabled);
+    LOGI("asset hooks installed (enabled=%d flag=%d)", g_enabled, flag_enabled());
 }
 
 __attribute__((visibility("default"))) __attribute__((used))
@@ -208,6 +270,8 @@ NativeOnModuleLoaded native_init(const NativeAPIEntries *entries) {
     if (entries) {
         g_hook = entries->hookFunc;
         LOGI("native_init version=%u hook=%p", entries->version, (void *) g_hook);
+    } else {
+        LOGI("native_init: entries is null");
     }
     if (g_hook) {
         install_asset_hooks();
@@ -222,5 +286,6 @@ Java_com_miro_iconname_BadgeNative_setEnabled(JNIEnv *env, jclass clazz, jboolea
     (void) env;
     (void) clazz;
     g_enabled = enabled ? 1 : 0;
-    LOGI("badge hide enabled=%d", g_enabled);
+    if (!g_installed) install_asset_hooks();
+    LOGI("setEnabled=%d flag=%d installed=%d", g_enabled, flag_enabled(), g_installed);
 }

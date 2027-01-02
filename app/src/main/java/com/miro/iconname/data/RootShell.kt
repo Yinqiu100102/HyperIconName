@@ -6,14 +6,23 @@ import android.os.SystemClock
 object RootShell {
     private const val ACTIVE_FILE = "/data/system/iconname/active"
 
-    fun exec(cmd: String): String = runCatching {
-        val p = ProcessBuilder("su", "-c", cmd)
+    private fun run(vararg args: String): String = runCatching {
+        val p = ProcessBuilder(*args)
             .redirectErrorStream(true)
             .start()
         val out = p.inputStream.bufferedReader().use { it.readText() }.trim()
         p.waitFor()
         out
     }.getOrElse { "ERROR: ${it.message ?: it.javaClass.simpleName}" }
+
+    fun exec(cmd: String): String = run("su", "-c", cmd)
+
+    /**
+     * 在全局挂载命名空间中执行。Android 17 的 App 命名空间里 /data/user_de 是私有 tmpfs，
+     * 普通 su 继承 App 的命名空间，读写 /data/user_de/0/com.miui.home/... 会落到假目录。
+     * KernelSU 的 `su -M` 在全局命名空间执行，桌面进程才能看到写入的文件。
+     */
+    fun execGlobal(cmd: String): String = run("su", "-M", "-c", cmd)
 
     fun hasRoot(): Boolean = exec("id").contains("uid=0")
 
